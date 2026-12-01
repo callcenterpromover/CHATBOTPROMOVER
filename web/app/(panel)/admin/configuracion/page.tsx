@@ -5,7 +5,7 @@ import { NumerosPrueba } from "./numeros-prueba";
 
 const TELEFONO = "+57 317 6550770";
 
-type Config = { activo: boolean; ocr_activo: boolean; simulacion: boolean };
+type Config = { activo: boolean; ocr_activo: boolean; modo_prueba: boolean };
 type Worker = { worker_estado?: "ENCENDIDO" | "APAGADO" | "SIN_SENAL" | "NUNCA"; worker_equipo?: string | null; ocr_pendientes?: number };
 
 const ESTADO_EQUIPO: Record<NonNullable<Worker["worker_estado"]>, string> = {
@@ -32,7 +32,7 @@ export default async function PaginaConfiguracion({ searchParams }: PageProps<"/
   const { supabase } = await requerirRol(["super_admin"]);
   const sp = await searchParams;
   const [{ data: config }, { data: resumen }, numeros] = await Promise.all([
-    supabase.from("configuracion_bot").select("activo, ocr_activo, simulacion").eq("id", 1).maybeSingle<Config>(),
+    supabase.from("configuracion_bot").select("activo, ocr_activo, modo_prueba").eq("id", 1).maybeSingle<Config>(),
     supabase.rpc("resumen_espera"),
     supabase.from("numeros_prueba").select("telefono, etiqueta").order("agregado_en"),
   ]);
@@ -44,7 +44,7 @@ export default async function PaginaConfiguracion({ searchParams }: PageProps<"/
       <div>
         <h1 className="text-xl font-semibold tracking-[-0.01em] text-slate-900">Configuraciones</h1>
         <p className="mt-0.5 text-sm text-slate-500">
-          Encender o apagar el bot, los números de prueba, el lector de documentos y el modo simulación. Solo los super administradores ven esta
+          Encender o apagar el bot, el modo prueba y el lector de documentos. Solo los super administradores ven esta
           página; cada cambio pide confirmación y queda en la auditoría.
         </p>
       </div>
@@ -58,7 +58,7 @@ export default async function PaginaConfiguracion({ searchParams }: PageProps<"/
         <>
           <Fila
             titulo="Bot de WhatsApp"
-            descripcion={`Responde automáticamente a quienes escriben al ${TELEFONO} y registra sus solicitudes en la lista de espera. Durante el piloto solo atiende los números de prueba (abajo).`}
+            descripcion={`Responde automáticamente a quienes escriben al ${TELEFONO} y registra sus solicitudes en la lista de espera. Con el modo prueba encendido solo atiende los números de la lista (abajo).`}
             control={
               <Interruptor
                 clave="bot"
@@ -68,7 +68,7 @@ export default async function PaginaConfiguracion({ searchParams }: PageProps<"/
                   apagado: "Pausado",
                   confirmarEncender: {
                     titulo: "¿Encender el bot de WhatsApp?",
-                    detalle: `El bot empezará a responder automáticamente a los números de prueba que escriban al ${TELEFONO} y a registrar sus solicitudes.`,
+                    detalle: `El bot empezará a responder automáticamente a quienes escriban al ${TELEFONO} y a registrar sus solicitudes (si el modo prueba está encendido, solo a los números de la lista).`,
                     boton: "Sí, encender",
                   },
                   confirmarApagar: {
@@ -82,6 +82,7 @@ export default async function PaginaConfiguracion({ searchParams }: PageProps<"/
           />
 
           <NumerosPrueba
+            modoPrueba={config.modo_prueba !== false}
             numeros={(numeros.data ?? []) as { telefono: string; etiqueta: string | null }[]}
             error={Boolean(numeros.error)}
             aviso={typeof sp.numero === "string" ? sp.numero : undefined}
@@ -113,31 +114,6 @@ export default async function PaginaConfiguracion({ searchParams }: PageProps<"/
                     titulo: "¿Pausar el OCR?",
                     detalle: "Los documentos que lleguen quedarán en cola sin leer y el bot no podrá confirmar a los pacientes que su solicitud está completa hasta que lo reanudes.",
                     boton: "Sí, pausar",
-                  },
-                }}
-              />
-            }
-          />
-
-          <Fila
-            titulo="Modo simulación"
-            descripcion="Muestra el simulador de WhatsApp en el menú para probar el bot con números ficticios, sin escribirle a pacientes reales. Apágalo cuando no se esté probando."
-            control={
-              <Interruptor
-                clave="simulacion"
-                activoInicial={config.simulacion}
-                textos={{
-                  encendido: "Encendido",
-                  apagado: "Apagado",
-                  confirmarEncender: {
-                    titulo: "¿Encender el modo simulación?",
-                    detalle: "Todos los usuarios del panel verán el simulador de WhatsApp. Solo usa números ficticios (5730000000xx) y no afecta a los pacientes reales.",
-                    boton: "Sí, encender",
-                  },
-                  confirmarApagar: {
-                    titulo: "¿Apagar el modo simulación?",
-                    detalle: "El simulador de WhatsApp dejará de estar disponible. Las conversaciones de prueba no se borran.",
-                    boton: "Sí, apagar",
                   },
                 }}
               />

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requerirRol } from "@/lib/supabase/server";
 
-export type ClaveConfiguracion = "bot" | "ocr" | "simulacion";
+export type ClaveConfiguracion = "bot" | "ocr" | "prueba";
 export type ResultadoInterruptor = { activo: boolean; aviso: { tono: "ok" | "error"; texto: string } | null };
 
 const AVISOS: Record<ClaveConfiguracion, { encendido: string; apagado: string }> = {
@@ -15,17 +15,17 @@ const AVISOS: Record<ClaveConfiguracion, { encendido: string; apagado: string }>
     encendido: "OCR reanudado: el lector vuelve a tomar los documentos en cola.",
     apagado: "OCR pausado: los documentos quedan en cola hasta que lo reanudes.",
   },
-  simulacion: {
-    encendido: "Modo simulación encendido: el simulador de WhatsApp está disponible en el menú.",
-    apagado: "Modo simulación apagado: el simulador ya no está disponible.",
+  prueba: {
+    encendido: "Modo prueba encendido: el bot solo atiende los números de la lista.",
+    apagado: "Modo prueba apagado: el bot atiende a todos los que escriban.",
   },
 };
 
-/** Enciende o apaga el bot, el OCR o el modo simulación. Solo super_admin (la base también lo verifica). */
+/** Enciende o apaga el bot, el OCR o el modo prueba. Solo super_admin (la base también lo verifica). */
 export async function cambiarConfiguracion(previo: ResultadoInterruptor, formData: FormData): Promise<ResultadoInterruptor> {
   const { supabase } = await requerirRol(["super_admin"]);
   const clave = formData.get("clave");
-  if (clave !== "bot" && clave !== "ocr" && clave !== "simulacion") return previo;
+  if (clave !== "bot" && clave !== "ocr" && clave !== "prueba") return previo;
   const activo = formData.get("activo") === "1";
   const { error } = await supabase.rpc("cambiar_configuracion", { p_clave: clave, p_valor: activo });
   if (error) return { activo: !activo, aviso: { tono: "error", texto: "No se pudo guardar el cambio. Intenta de nuevo." } };

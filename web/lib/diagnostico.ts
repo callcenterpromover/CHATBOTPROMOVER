@@ -130,12 +130,6 @@ const FIJOS: Record<string, Explicacion> = {
     solucion: "Revisa el estado de Supabase y las migraciones aplicadas.",
     gravedad: "alta",
   },
-  simulador_desactivado: {
-    titulo: "Se usó el simulador con el modo simulación apagado",
-    causa: "Alguien abrió el simulador después de apagarlo.",
-    solucion: "No requiere acción en operación real.",
-    gravedad: "baja",
-  },
 
   // ---- Aviso del worker al panel
   aviso_panel_401: {
@@ -363,7 +357,8 @@ export type VariablesPresentes = {
   META_PHONE_NUMBER_ID: boolean;
   META_WHATSAPP_TOKEN: boolean;
   WORKER_SECRET_VALIDO: boolean;
-  MODO_SIMULACION: boolean;
+  MODO_PRUEBA: boolean;
+  NUMEROS_PRUEBA: number;
 };
 
 export type Revision = {
@@ -413,12 +408,14 @@ export function revisarConfiguracion(v: VariablesPresentes, e: EstadoSistema | n
   }
 
   r.push({
-    id: "simulacion",
-    ok: !v.MODO_SIMULACION,
-    titulo: "Modo simulación apagado",
-    detalle: v.MODO_SIMULACION
-      ? "El modo simulación está encendido: apágalo en Configuraciones cuando haya pacientes reales."
-      : "El modo simulación está apagado.",
+    id: "modo_prueba",
+    ok: !v.MODO_PRUEBA || v.NUMEROS_PRUEBA > 0,
+    titulo: "Modo prueba",
+    detalle: !v.MODO_PRUEBA
+      ? "El modo prueba está apagado: el bot atiende a todos los que escriban."
+      : v.NUMEROS_PRUEBA > 0
+        ? `El modo prueba está encendido: el bot solo atiende ${v.NUMEROS_PRUEBA} número(s) de la lista.`
+        : "El modo prueba está encendido y la lista está vacía: el bot no le responde a nadie. Agrega números en Configuraciones.",
     gravedad: "media",
   });
 

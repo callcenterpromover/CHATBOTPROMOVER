@@ -5,7 +5,8 @@ import { Icono } from "@/components/Iconos";
 import { Notificaciones, type Aviso } from "@/components/Notificaciones";
 import { CargaAlEnviar } from "@/components/PantallaCarga";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { modoSimulacion } from "@/lib/bot/estado";
+import { modoPrueba } from "@/lib/bot/estado";
+import { cargarNumerosPrueba } from "@/lib/bot/numerosPrueba";
 import {
   ETIQUETA_GRAVEDAD,
   ETIQUETA_ORIGEN,
@@ -66,7 +67,8 @@ async function variablesPresentes(db: SupabaseClient): Promise<VariablesPresente
     META_PHONE_NUMBER_ID: hay("META_PHONE_NUMBER_ID"),
     META_WHATSAPP_TOKEN: hay("META_WHATSAPP_TOKEN"),
     WORKER_SECRET_VALIDO: (process.env.WORKER_SECRET ?? "").length >= 32,
-    MODO_SIMULACION: await modoSimulacion(db),
+    MODO_PRUEBA: await modoPrueba(db),
+    NUMEROS_PRUEBA: (await cargarNumerosPrueba(db)).length,
   };
 }
 

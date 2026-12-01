@@ -18,13 +18,10 @@ La documentación funcional está en `Downloads\chatbot\chatbot\PROMOVER_Chatbot
 - Webhook para Meta: `web/app/api/whatsapp/route.ts` (verifica firma, no procesa dos veces un mensaje).
 - Avisos tras el OCR: el worker llama a `/api/interno/documento-procesado` con `WORKER_SECRET`.
 - **Configuraciones** (solo super_admin, menú Configuración → Configuraciones): interruptores del bot
-  de WhatsApp, del OCR (pausado, el worker no toma documentos y quedan en cola) y del modo simulación.
-  Cada cambio pide confirmación y queda en la auditoría.
-- **Simulador** (sin la API de Meta): con el modo simulación encendido en Configuraciones, el panel
-  muestra «Simulador de WhatsApp». Los documentos adjuntos son los ficticios de `worker/entrada`; el
-  worker debe estar corriendo. Debe apagarse cuando haya pacientes reales.
-- Pruebas: `npm --prefix web test`. Conversación completa contra la base:
-  `npx tsx --env-file=.env.local scripts/probar-conversacion.mts` (desde `web/`).
+  de WhatsApp y del OCR (pausado, el worker no toma documentos y quedan en cola), y el **modo prueba**:
+  encendido, el bot solo atiende los números de la lista (tabla `numeros_prueba`, en el mismo recuadro);
+  a los demás no les responde ni les guarda nada. Cada cambio pide confirmación y queda en la auditoría.
+- Pruebas: `npm --prefix web test`.
 
 Variables de servidor en Vercel (nunca con `NEXT_PUBLIC_`): `SUPABASE_SECRET_KEY`, `WORKER_SECRET`
 y cuando exista la cuenta de Meta: `META_VERIFY_TOKEN`, `META_APP_SECRET`,

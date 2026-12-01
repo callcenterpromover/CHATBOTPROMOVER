@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizarTelefono, numeroPermitido, telefonoValido } from "./numerosPrueba";
+import { atender, normalizarTelefono, numeroPermitido, telefonoValido } from "./numerosPrueba";
 
 const LISTA = ["573000000001", "573000000002", "573000000003"];
 
@@ -21,6 +21,18 @@ describe("numeroPermitido", () => {
   it("no confunde un número parcial o vacío", () => {
     expect(numeroPermitido("5730000000011", LISTA)).toBe(false);
     expect(numeroPermitido("", LISTA)).toBe(false);
+  });
+});
+
+describe("atender (modo prueba)", () => {
+  it("con modo prueba solo atiende la lista", () => {
+    expect(atender("573000000001", LISTA)).toBe(true);
+    expect(atender("573001112233", LISTA)).toBe(false);
+    expect(atender("573000000001", [])).toBe(false);
+  });
+
+  it("sin modo prueba (filtro null) atiende a todos", () => {
+    expect(atender("573001112233", null)).toBe(true);
   });
 });
 

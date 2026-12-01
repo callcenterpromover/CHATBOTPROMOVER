@@ -20,7 +20,6 @@ function migas(ruta: string, sp: URLSearchParams): Miga[] {
   if (ruta.startsWith("/admin/usuarios")) return [{ texto: "Configuración" }, { texto: "Usuarios" }];
   if (ruta.startsWith("/admin/errores")) return [{ texto: "Configuración" }, { texto: "Registro de errores" }];
   if (ruta.startsWith("/admin/configuracion")) return [{ texto: "Configuración" }, { texto: "Configuraciones" }];
-  if (ruta.startsWith("/simulador")) return [{ texto: "Herramientas" }, { texto: "Simulador de WhatsApp" }];
   return [];
 }
 

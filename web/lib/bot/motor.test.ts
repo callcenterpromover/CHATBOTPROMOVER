@@ -229,9 +229,9 @@ describe("mensajes especiales", () => {
   });
 
   it("NUEVA después del registro abre otra solicitud con el saludo único", () => {
-    const r = procesar({ paso: "FINAL", datos: { canal: "simulador" } }, texto("Nueva"), ctx());
+    const r = procesar({ paso: "FINAL", datos: { canal: "whatsapp" } }, texto("Nueva"), ctx());
     expect(r.acciones).toEqual([{ tipo: "nuevaSolicitud" }]);
-    expect(r.estado).toEqual({ paso: "RECOLECTANDO", datos: { inicio: AHORA, canal: "simulador" } });
+    expect(r.estado).toEqual({ paso: "RECOLECTANDO", datos: { inicio: AHORA, canal: "whatsapp" } });
     expect(r.respuestas).toEqual([M.saludo]);
   });
 

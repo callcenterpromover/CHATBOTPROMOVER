@@ -6,8 +6,11 @@ export async function botActivo(db: SupabaseClient): Promise<boolean> {
   return !error && data?.activo === true;
 }
 
-/** ¿Está encendido el modo simulación (Configuraciones)? Ante cualquier duda se considera apagado. */
-export async function modoSimulacion(db: SupabaseClient): Promise<boolean> {
-  const { data, error } = await db.from("configuracion_bot").select("simulacion").eq("id", 1).maybeSingle();
-  return !error && data?.simulacion === true;
+/**
+ * ¿Está encendido el modo prueba (Configuraciones)? Con él encendido el bot solo atiende los números de
+ * prueba. Ante cualquier duda se considera encendido (falla cerrada: nunca se abre a todos por error).
+ */
+export async function modoPrueba(db: SupabaseClient): Promise<boolean> {
+  const { data, error } = await db.from("configuracion_bot").select("modo_prueba").eq("id", 1).maybeSingle();
+  return error || !data ? true : data.modo_prueba !== false;
 }

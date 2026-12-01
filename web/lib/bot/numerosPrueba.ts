@@ -1,10 +1,11 @@
-// Números de prueba del piloto. El número del bot está en coexistencia con la app de WhatsApp
-// Business: TODOS los pacientes reales pasan por el webhook. Mientras el piloto no esté aprobado, el
-// bot solo atiende los números de la tabla `numeros_prueba` (los gestiona el super_admin en
-// Configuración → Números de prueba). A los demás no les responde ni les guarda nada; siguen siendo
-// atendidos por las auxiliares en la app, como siempre. Ante cualquier error, no se atiende (falla cerrada).
+// Modo prueba. El número del bot está en coexistencia con la app de WhatsApp Business: TODOS los
+// pacientes reales pasan por el webhook. Con el modo prueba encendido (Configuraciones, super_admin)
+// el bot solo atiende los números de la tabla `numeros_prueba`; a los demás no les responde ni les
+// guarda nada y siguen siendo atendidos por las auxiliares en la app. Ante cualquier error, no se
+// atiende (falla cerrada).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { modoPrueba } from "./estado";
 
 /** Deja solo dígitos y agrega el indicativo de Colombia a los celulares de 10 dígitos. */
 export function normalizarTelefono(valor: string): string {
@@ -28,4 +29,13 @@ export async function cargarNumerosPrueba(db: SupabaseClient): Promise<string[]>
   const { data, error } = await db.from("numeros_prueba").select("telefono");
   if (error || !data) return [];
   return data.map((f) => String(f.telefono));
+}
+
+/** Filtro del webhook: con modo prueba, la lista de números permitidos; sin él, `null` (todos). */
+export async function filtroModoPrueba(db: SupabaseClient): Promise<string[] | null> {
+  return (await modoPrueba(db)) ? cargarNumerosPrueba(db) : null;
+}
+
+export function atender(telefono: string, filtro: readonly string[] | null): boolean {
+  return filtro === null || numeroPermitido(telefono, filtro);
 }

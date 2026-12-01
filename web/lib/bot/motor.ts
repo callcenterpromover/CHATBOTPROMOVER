@@ -10,7 +10,7 @@ import { claseServicio, diasDesde, DIAS_MAX_INASISTENCIA, interpretarUltimaAsist
 import { M } from "./mensajes";
 import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, extraerDocumento, extraerNombre, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
 
-export type Canal = "whatsapp" | "simulador";
+export type Canal = "whatsapp";
 
 export type Entrada =
   | { tipo: "texto"; texto: string }

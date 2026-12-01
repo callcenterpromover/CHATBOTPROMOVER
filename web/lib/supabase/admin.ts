@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Cliente con la clave SECRETA: ignora RLS. Solo para código de servidor (webhook, bot, simulador,
+// Cliente con la clave SECRETA: ignora RLS. Solo para código de servidor (webhook, bot,
 // avisos del worker). Nunca importar desde un componente de cliente ni exponer la variable con
 // prefijo NEXT_PUBLIC_.
 export function crearClienteAdmin() {

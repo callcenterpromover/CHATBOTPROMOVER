@@ -11,7 +11,7 @@ const fila = (p: Partial<FilaRegistro>): FilaRegistro => ({
 
 const VARS_OK: VariablesPresentes = {
   SUPABASE_SECRET_KEY: true, KAPSO_API_KEY: true, KAPSO_PHONE_NUMBER_ID: true, KAPSO_WEBHOOK_SECRET: true,
-  META_APP_SECRET: false, META_PHONE_NUMBER_ID: false, META_WHATSAPP_TOKEN: false, WORKER_SECRET_VALIDO: true, MODO_SIMULACION: false,
+  META_APP_SECRET: false, META_PHONE_NUMBER_ID: false, META_WHATSAPP_TOKEN: false, WORKER_SECRET_VALIDO: true, MODO_PRUEBA: true, NUMEROS_PRUEBA: 3,
 };
 const ESTADO_OK: EstadoSistema = {
   bot_activo: true, ultimo_mensaje_recibido: hace(10), mensajes_24h: 4, worker_ultimo_latido: hace(1), worker_equipo: "SEDE",

@@ -10,7 +10,7 @@ import { BarraLateral, CajonNavegacion, type GrupoNav } from "./shell/navegacion
 
 // Estructura del panel (docs/superpowers/specs/2026-11-24-rediseno-interfaz.md): barra lateral con el
 // trabajo (colas), el seguimiento y la configuración; barra superior con ubicación, «ir a solicitud»
-// y menú de usuario. El bot, el OCR y el modo simulación se controlan en Configuraciones (super_admin).
+// y menú de usuario. El bot, el modo prueba y el OCR se controlan en Configuraciones (super_admin).
 function haceUnDia() {
   return new Date(Date.now() - 86_400_000).toISOString();
 }
@@ -20,11 +20,7 @@ export default async function LayoutPanel({ children }: LayoutProps<"/">) {
   const admin = esAdmin(operador?.rol);
   const superAdmin = operador?.rol === "super_admin";
 
-  const [{ data: config }, { data: asignaciones }, almacen, { count: erroresAbiertos }] = await Promise.all([
-    // Si la consulta falla (p. ej. falta la migración), el simulador queda oculto.
-    operador
-      ? supabase.from("configuracion_bot").select("simulacion").eq("id", 1).maybeSingle<{ simulacion: boolean }>()
-      : Promise.resolve({ data: null }),
+  const [{ data: asignaciones }, almacen, { count: erroresAbiertos }] = await Promise.all([
     operador ? supabase.from("solicitudes").select("asignado_a") : Promise.resolve({ data: [] }),
     cookies(),
     // Errores sin revisar en las últimas 24 h (si la tabla aún no existe, el conteo queda vacío).
@@ -85,9 +81,6 @@ export default async function LayoutPanel({ children }: LayoutProps<"/">) {
                 ],
               },
             ]
-          : []),
-        ...(config?.simulacion === true
-          ? [{ titulo: "Herramientas", items: [{ href: "/simulador", texto: "Simulador de WhatsApp", icono: "chat" as const, coincide: { ruta: "/simulador" } }] }]
           : []),
       ]
     : [];

@@ -225,9 +225,10 @@ export async function avisarDocumentoProcesado(trabajoId: number) {
     if (s?.historia_estado === "POSIBLEMENTE_INCOMPLETA") texto = M.historiaIncompleta;
   }
   if (!texto) return "sin_aviso";
-  const canal = conv.datos?.canal ?? "whatsapp";
-  if (canal !== "simulador" && !(await botActivo(db))) return "bot_pausado";
+  // Conversaciones viejas del simulador (ya eliminado) no se avisan: su número es ficticio.
+  if (((conv.datos?.canal as string | undefined) ?? "whatsapp") !== "whatsapp") return "sin_aviso";
+  if (!(await botActivo(db))) return "bot_pausado";
 
-  await enviar(db, canal, conv.telefono, [texto]);
+  await enviar(db, "whatsapp", conv.telefono, [texto]);
   return "avisado";
 }

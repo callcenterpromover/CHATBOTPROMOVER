@@ -1,9 +1,6 @@
-// Envío de mensajes al paciente. En WhatsApp real usa la API de Meta; en el simulador (modo simulación
-// encendido en Configuraciones) guarda la
-// respuesta en `mensajes_simulador` para mostrarla en el panel. En WhatsApp real no se guarda nada.
+// Envío de mensajes al paciente por WhatsApp (Kapso o la API de Meta). No se guarda el texto enviado.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { modoSimulacion } from "./estado";
 import { enviarPorKapso } from "./kapso";
 import type { Canal } from "./motor";
 
@@ -40,17 +37,10 @@ export function agrupar(textos: string[]): string[] {
   return salida;
 }
 
-export async function enviar(db: SupabaseClient, canal: Canal, telefono: string, respuestas: string[]) {
+// `db` y `canal` se conservan en la firma: hoy el único canal es WhatsApp.
+export async function enviar(_db: SupabaseClient, _canal: Canal, telefono: string, respuestas: string[]) {
   const textos = agrupar(respuestas);
   if (!textos.length) return;
-  if (canal === "simulador") {
-    if (!(await modoSimulacion(db))) throw new Error("simulador_desactivado");
-    const { error } = await db
-      .from("mensajes_simulador")
-      .insert(textos.map((texto) => ({ telefono, direccion: "SALIENTE", texto })));
-    if (error) throw new Error("simulador_guardar");
-    return;
-  }
   // Con credenciales de Kapso se envía por su proxy; si no, directo por la API de Meta.
   const envio = process.env.KAPSO_API_KEY ? enviarPorKapso : enviarWhatsApp;
   for (const texto of textos) await envio(telefono, texto); // en orden
