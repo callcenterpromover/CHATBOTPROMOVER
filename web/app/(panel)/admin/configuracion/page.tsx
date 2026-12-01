@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { requerirRol } from "@/lib/supabase/server";
 import { Interruptor } from "./interruptor";
+import { NumerosPrueba } from "./numeros-prueba";
 
 const TELEFONO = "+57 317 6550770";
 
@@ -27,11 +28,13 @@ function Fila({ titulo, descripcion, detalle, control }: { titulo: string; descr
   );
 }
 
-export default async function PaginaConfiguracion() {
+export default async function PaginaConfiguracion({ searchParams }: PageProps<"/admin/configuracion">) {
   const { supabase } = await requerirRol(["super_admin"]);
-  const [{ data: config }, { data: resumen }] = await Promise.all([
+  const sp = await searchParams;
+  const [{ data: config }, { data: resumen }, numeros] = await Promise.all([
     supabase.from("configuracion_bot").select("activo, ocr_activo, simulacion").eq("id", 1).maybeSingle<Config>(),
     supabase.rpc("resumen_espera"),
+    supabase.from("numeros_prueba").select("telefono, etiqueta").order("agregado_en"),
   ]);
   const w = (resumen ?? {}) as Worker;
   const equipo = w.worker_estado ? `${ESTADO_EQUIPO[w.worker_estado]}${w.worker_equipo ? ` en ${w.worker_equipo}` : ""}` : null;
@@ -41,7 +44,7 @@ export default async function PaginaConfiguracion() {
       <div>
         <h1 className="text-xl font-semibold tracking-[-0.01em] text-slate-900">Configuraciones</h1>
         <p className="mt-0.5 text-sm text-slate-500">
-          Encender o apagar el bot, el lector de documentos y el modo simulación. Solo los super administradores ven esta
+          Encender o apagar el bot, los números de prueba, el lector de documentos y el modo simulación. Solo los super administradores ven esta
           página; cada cambio pide confirmación y queda en la auditoría.
         </p>
       </div>
@@ -55,7 +58,7 @@ export default async function PaginaConfiguracion() {
         <>
           <Fila
             titulo="Bot de WhatsApp"
-            descripcion={`Responde automáticamente a los pacientes que escriben al ${TELEFONO} y registra sus solicitudes en la lista de espera.`}
+            descripcion={`Responde automáticamente a quienes escriben al ${TELEFONO} y registra sus solicitudes en la lista de espera. Durante el piloto solo atiende los números de prueba (abajo).`}
             control={
               <Interruptor
                 clave="bot"
@@ -65,7 +68,7 @@ export default async function PaginaConfiguracion() {
                   apagado: "Pausado",
                   confirmarEncender: {
                     titulo: "¿Encender el bot de WhatsApp?",
-                    detalle: `El bot empezará a responder automáticamente a los pacientes que escriban al ${TELEFONO} y a registrar sus solicitudes.`,
+                    detalle: `El bot empezará a responder automáticamente a los números de prueba que escriban al ${TELEFONO} y a registrar sus solicitudes.`,
                     boton: "Sí, encender",
                   },
                   confirmarApagar: {
@@ -76,6 +79,12 @@ export default async function PaginaConfiguracion() {
                 }}
               />
             }
+          />
+
+          <NumerosPrueba
+            numeros={(numeros.data ?? []) as { telefono: string; etiqueta: string | null }[]}
+            error={Boolean(numeros.error)}
+            aviso={typeof sp.numero === "string" ? sp.numero : undefined}
           />
 
           <Fila

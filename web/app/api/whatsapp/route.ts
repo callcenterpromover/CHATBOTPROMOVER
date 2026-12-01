@@ -4,6 +4,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { botActivo } from "@/lib/bot/estado";
 import { claveLimite, dentroDelLimite } from "@/lib/limites";
+import { cargarNumerosPrueba, numeroPermitido } from "@/lib/bot/numerosPrueba";
 import { manejarEntrada, origenDeFallo } from "@/lib/bot/servicio";
 import { extraerMensajes, firmaValida } from "@/lib/bot/whatsapp";
 import { registrarError } from "@/lib/registro-errores";
@@ -47,7 +48,11 @@ export async function POST(request: NextRequest) {
     await registrarError("webhook", "bot_pausado", "Recibido por la ruta de Meta directo.");
     return NextResponse.json({ ok: true, pausado: true });
   }
-  for (const m of extraerMensajes(json, process.env.META_PHONE_NUMBER_ID)) {
+  const mensajes = extraerMensajes(json, process.env.META_PHONE_NUMBER_ID);
+  const prueba = mensajes.length ? await cargarNumerosPrueba(db) : [];
+  for (const m of mensajes) {
+    // Piloto: los pacientes reales los atienden las auxiliares en la app; aquí no se guarda nada de ellos.
+    if (!numeroPermitido(m.telefono, prueba)) continue;
     // Meta reintenta: cada mensaje se procesa una sola vez.
     const { data: nuevo } = await db
       .from("mensajes_procesados")

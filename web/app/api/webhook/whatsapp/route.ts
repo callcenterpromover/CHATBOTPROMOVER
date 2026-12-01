@@ -6,6 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { botActivo } from "@/lib/bot/estado";
 import { claveLimite, dentroDelLimite } from "@/lib/limites";
 import { extraerMensajesKapso, firmaKapsoValida, numerosDelEvento } from "@/lib/bot/kapso";
+import { cargarNumerosPrueba, numeroPermitido } from "@/lib/bot/numerosPrueba";
 import { manejarEntrada, origenDeFallo } from "@/lib/bot/servicio";
 import { finalDe, registrarError } from "@/lib/registro-errores";
 import { crearClienteAdmin } from "@/lib/supabase/admin";
@@ -62,8 +63,15 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ ok: true, procesados: 0, motivo });
   }
+  const prueba = await cargarNumerosPrueba(db);
   let procesados = 0;
   for (const m of mensajes) {
+    // Piloto: los pacientes reales los atienden las auxiliares en la app; aquí no se guarda nada de ellos
+    // (tampoco en el registro de errores: solo se cuenta en el registro del servidor).
+    if (!numeroPermitido(m.telefono, prueba)) {
+      console.info("kapso_webhook_numero_no_de_prueba");
+      continue;
+    }
     // Kapso reintenta: cada mensaje se procesa una sola vez.
     const clave = `kapso:${m.id}`;
     const { data: nuevo, error: errorRegistro } = await db
