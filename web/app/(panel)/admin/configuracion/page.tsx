@@ -3,7 +3,8 @@ import { requerirRol } from "@/lib/supabase/server";
 import { Interruptor } from "./interruptor";
 import { NumerosPrueba } from "./numeros-prueba";
 
-const TELEFONO = "+57 317 6550770";
+// Sin el número en el código (cambia según la conexión en Kapso y no se versionan teléfonos).
+const TELEFONO = "número del bot";
 
 type Config = { activo: boolean; ocr_activo: boolean; modo_prueba: boolean };
 type Worker = { worker_estado?: "ENCENDIDO" | "APAGADO" | "SIN_SENAL" | "NUNCA"; worker_equipo?: string | null; ocr_pendientes?: number };

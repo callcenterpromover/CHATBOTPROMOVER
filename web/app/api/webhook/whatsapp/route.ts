@@ -1,4 +1,4 @@
-// Webhook de WhatsApp vía Kapso (+57 317 6550770). Kapso envía `whatsapp.message.received` firmado
+// Webhook de WhatsApp vía Kapso (número del bot: ver KAPSO_PHONE_NUMBER_ID). Kapso envía `whatsapp.message.received` firmado
 // con X-Webhook-Signature (HMAC-SHA256 hex del cuerpo crudo). Se responde 200 en menos de 10 s;
 // si el procesamiento falla se responde 500 para que Kapso reintente (hasta 2 veces).
 
