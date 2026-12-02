@@ -8,7 +8,7 @@
 import { franjasPara, opcionesPaciente, serviciosPara, type Catalogo, type ServicioCita } from "../horarios";
 import { claseServicio, diasDesde, DIAS_MAX_INASISTENCIA, interpretarUltimaAsistencia, requiereHistoria, requiereOps } from "./flujo";
 import { M } from "./mensajes";
-import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, extraerDocumento, extraerNombre, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
+import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, extraerDocumentos, extraerNombre, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
 
 export type Canal = "whatsapp";
 
@@ -132,6 +132,10 @@ const NO_TENGO = /\bno (la |lo |las |los )?tengo\b|\bno tengo (orden|ops|plan|hi
 
 // Pedir una persona (flujo corto). Más estricto que la regla del flujo por pasos: «para otra persona» no cuenta.
 const PIDE_PERSONA = /\b(asesor|asesora|humano|agente|operador|operadora|hablar con (alguien|una persona))\b/;
+const CANCELAR = /^(cancelar|ya no|no quiero continuar|desisto)$/;
+// Respuesta negativa al aviso de tratamiento de datos (antes de que exista la solicitud).
+const RECHAZO = /^(no|n|no acepto|no autorizo|no gracias|no quiero|no estoy de acuerdo)$/;
+const ALERTA_DESISTE: Accion = { tipo: "alerta", codigo: "PACIENTE_DESISTE", detalle: "El paciente escribió que no desea continuar. Confirmar y cerrar la solicitud con el motivo «El paciente desistió»." };
 const ALERTA_PERSONA: Accion = { tipo: "alerta", codigo: "SOLICITA_PERSONA", detalle: "El paciente pidió hablar con una persona. Contactarlo por WhatsApp." };
 
 export const esSi =(t: string) => SI.test(normalizar(t));
@@ -317,9 +321,10 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
         datos.avisoPersona = ctx.ahora;
         pendiente.pidioPersona = true;
       }
-      const doc = extraerDocumento(entrada.texto);
+      const docs = extraerDocumentos(entrada.texto);
       const nombre = extraerNombre(entrada.texto);
-      if (doc) pendiente.documento = doc;
+      if (docs.length === 1) pendiente.documento = docs[0];
+      if (docs.length > 1) respuestas.push(M.documentoAmbiguo);
       if (nombre) pendiente.nombre = nombre;
     } else if (entrada.tipo === "media") {
       pendiente.medios = [entrada.mediaId];
@@ -343,6 +348,14 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     (silencio >= MINUTOS_ESPERA ||
       (texto !== null && esPreguntaDeEstado(texto) && minutosDesde(datos.inicio, ctx.ahora) >= MINUTOS_ESPERA));
 
+  // Desiste con la solicitud ya creada: se avisa al equipo (que la cierra) y la conversación vuelve al
+  // principio; si escribe de nuevo recibe el saludo y empieza otra solicitud.
+  const desistir = (): Resultado => {
+    acciones.push(ALERTA_DESISTE, { tipo: "nuevaSolicitud" });
+    respuestas.push(M.cancelada);
+    return { estado: ESTADO_INICIAL, respuestas, acciones };
+  };
+
   if (paso === "FINAL" && datos.completa) {
     const texto = entrada.tipo === "texto" ? entrada.texto : null;
     const t = texto ? normalizar(texto) : "";
@@ -362,6 +375,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       avisar("avisoPersona", M.persona);
       return fin();
     }
+    if (CANCELAR.test(t)) return desistir();
     if (t === "nueva" || t === "nueva solicitud") {
       acciones.push({ tipo: "nuevaSolicitud" });
       datos = { inicio: ctx.ahora, canal: datos.canal };
@@ -381,6 +395,12 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     const responder = tocaResponder(texto);
     datos.ultimaEntrada = ctx.ahora;
     // Continuar la conversación después del saludo es la aceptación (texto PRELIMINAR).
+    // Un «no» (o «cancelar») antes de que exista la solicitud no es aceptación: no se guarda nada.
+    const t0 = entrada.tipo === "texto" ? normalizar(entrada.texto) : "";
+    if (!datos.solicitudCreada && (RECHAZO.test(t0) || CANCELAR.test(t0))) {
+      respuestas.push(CANCELAR.test(t0) ? M.cancelada : M.consentimientoRechazado);
+      return { estado: ESTADO_INICIAL, respuestas, acciones: [] };
+    }
     if (!datos.solicitudCreada && entrada.tipo !== "otro") {
       acciones.push({ tipo: "crearSolicitud" });
       datos.solicitudCreada = true;
@@ -406,13 +426,10 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
         acciones.push(ALERTA_PERSONA);
         avisar("avisoPersona", M.persona);
       }
-      if (/^(cancelar|ya no|no quiero continuar|desisto)$/.test(t)) {
-        acciones.push({ tipo: "alerta", codigo: "PACIENTE_DESISTE", detalle: "El paciente escribió que no desea continuar. Confirmar y cerrar la solicitud con el motivo «El paciente desistió»." });
-        paso = "FINAL";
-        respuestas.push(M.cancelada);
-        return fin();
-      }
-      const doc = sol.documento ? null : extraerDocumento(entrada.texto);
+      if (CANCELAR.test(t)) return desistir();
+      const docs = sol.documento ? [] : extraerDocumentos(entrada.texto);
+      if (docs.length > 1) respuestas.push(M.documentoAmbiguo);
+      const doc = docs.length === 1 ? docs[0] : null;
       const nombre = sol.nombre ? null : extraerNombre(entrada.texto);
       if (doc || nombre) act({ ...(doc ? { documento: doc } : {}), ...(nombre ? { nombre } : {}) });
     } else {

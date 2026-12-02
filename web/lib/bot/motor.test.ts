@@ -439,6 +439,42 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(r2.respuestas).toEqual([]);
   });
 
+  it("un «no» al aviso de datos no crea la solicitud y descarta lo del primer mensaje", () => {
+    const r1 = procesar(ESTADO_INICIAL, texto("Ana Prueba Torres 1000000023"), ctx());
+    for (const no of ["No", "no acepto", "No autorizo", "cancelar"]) {
+      const r2 = procesar(r1.estado, texto(no), ctx());
+      expect(r2.acciones).toEqual([]);
+      expect(r2.estado).toEqual(ESTADO_INICIAL);
+      expect(r2.respuestas).toEqual([no === "cancelar" ? M.cancelada : M.consentimientoRechazado]);
+    }
+  });
+
+  it("después de cancelar, el siguiente mensaje recibe el saludo y empieza de nuevo", () => {
+    const c = procesar(recolectando(1, { solicitudCreada: true }), texto("ya no"), ctx());
+    const r = procesar(c.estado, texto("perdón, sí quiero la cita"), ctx());
+    expect(r.respuestas).toEqual([M.saludo]);
+    expect(r.estado.paso).toBe("RECOLECTANDO");
+  });
+
+  it("cancelar con la solicitud completa avisa al equipo", () => {
+    const final: Estado = { paso: "FINAL", datos: { inicio: AHORA, solicitudCreada: true, completa: true, recordado: AHORA } };
+    const r = procesar(final, texto("Cancelar"), ctx());
+    expect(r.respuestas).toEqual([M.cancelada]);
+    expect(r.acciones.some((a) => a.tipo === "alerta" && a.codigo === "PACIENTE_DESISTE")).toBe(true);
+    expect(r.estado).toEqual(ESTADO_INICIAL);
+  });
+
+  it("con dos números de documento no adivina: pregunta cuál es el del paciente", () => {
+    const r = procesar(recolectando(1, { solicitudCreada: true }), texto("Mi cédula es 1000000030 pero la cita es para mi hijo TI 1100000031"), ctx());
+    expect(r.respuestas).toEqual([M.documentoAmbiguo]);
+    expect(r.acciones).toEqual([]);
+    const r2 = procesar(r.estado, texto("1100000031"), ctx());
+    expect(r2.acciones).toEqual([{ tipo: "actualizar", campos: { documento: "1100000031" } }]);
+    const inicio = procesar(ESTADO_INICIAL, texto("cc 1000000030 y TI 1100000031"), ctx());
+    expect(inicio.respuestas).toEqual([M.saludo, M.documentoAmbiguo]);
+    expect(inicio.estado.datos.pendiente).toBeUndefined();
+  });
+
   it("antes de media hora no responde aunque falte algo", () => {
     const r = procesar(recolectando(10, { solicitudCreada: true }), texto("hola?"), ctx());
     expect(r.respuestas).toEqual([]);
@@ -500,7 +536,9 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
   it("urgencias y cancelar siguen funcionando", () => {
     expect(procesar(recolectando(1, { solicitudCreada: true }), texto("es urgente"), ctx()).respuestas).toEqual([M.urgencia]);
     const c = procesar(recolectando(1, { solicitudCreada: true }), texto("cancelar"), ctx());
-    expect(c.estado.paso).toBe("FINAL");
+    expect(c.estado).toEqual(ESTADO_INICIAL);
+    expect(c.respuestas).toEqual([M.cancelada]);
+    expect(c.acciones.map((a) => a.tipo)).toEqual(["alerta", "nuevaSolicitud"]);
   });
 
   it("el mismo aviso (urgencia, audio) no se repite en media hora, pero la alerta sí se registra", () => {

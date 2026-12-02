@@ -40,16 +40,22 @@ const NO_ES_CEDULA = /(?:cel|celular|tel|telefono|whatsapp|contacto|orden|autori
 /** Número de cédula escrito en el texto (6 a 11 dígitos, con o sin puntos o espacios).
  *  No toma celulares (10 dígitos que empiezan por 3) ni números que el texto presenta como otra cosa. */
 export function extraerDocumento(texto: string): string | null {
+  return extraerDocumentos(texto)[0] ?? null;
+}
+
+/** Todos los números de documento distintos del texto (p. ej. la cédula del acudiente y la TI del hijo). */
+export function extraerDocumentos(texto: string): string[] {
   const re = /(?<![\d.])(\d{1,3}(?:[.\s]\d{3}){1,3}|\d{6,11})(?![\d.])/g;
+  const encontrados: string[] = [];
   for (const m of texto.matchAll(re)) {
     const digitos = m[1].replace(/\D/g, "");
     if (digitos.length < 6 || digitos.length > 11) continue;
     if (digitos.length === 10 && digitos.startsWith("3")) continue; // celular colombiano
     const antes = clave(texto.slice(0, m.index).split(/[\n,;\d]/).at(-1) ?? ""); // desde el número o la coma anterior
     if (NO_ES_CEDULA.test(antes)) continue;
-    return digitos;
+    if (!encontrados.includes(digitos)) encontrados.push(digitos);
   }
-  return null;
+  return encontrados;
 }
 
 /** Palabras (solo letras) de un trozo de texto, sin números ni la sigla «CC». */
