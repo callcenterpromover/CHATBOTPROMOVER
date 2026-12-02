@@ -57,6 +57,10 @@ export type Datos = {
   avisoUrgencia?: string; // último aviso de urgencias enviado (no se repite en 30 min)
   avisoFormato?: string; // último aviso de «solo texto, fotos y PDF» (no se repite en 30 min)
   avisoReenvio?: string; // último pedido de reenviar un documento ilegible (lo escribe servicio.ts)
+  avisoPersona?: string; // última respuesta a «quiero hablar con un asesor» (no se repite en 30 min)
+  // Lo que el paciente mandó en el primer mensaje, antes de leer el aviso de tratamiento de datos.
+  // Se aplica a la solicitud solo si continúa la conversación (la aceptación); si no, no se usa.
+  pendiente?: { documento?: string; nombre?: string; medios?: string[]; pidioPersona?: boolean };
 };
 
 const OPCION_ESPECIALISTAS = 0;
@@ -126,7 +130,11 @@ const NO = /^(no|n|no acepto|no autorizo|no gracias)$/;
 const NO_SE = /^(no se|no sabe|no recuerdo|no me acuerdo|no estoy segur[oa]|ns)$/;
 const NO_TENGO = /\bno (la |lo |las |los )?tengo\b|\bno tengo (orden|ops|plan|historia)\b/;
 
-export const esSi = (t: string) => SI.test(normalizar(t));
+// Pedir una persona (flujo corto). Más estricto que la regla del flujo por pasos: «para otra persona» no cuenta.
+const PIDE_PERSONA = /\b(asesor|asesora|humano|agente|operador|operadora|hablar con (alguien|una persona))\b/;
+const ALERTA_PERSONA: Accion = { tipo: "alerta", codigo: "SOLICITA_PERSONA", detalle: "El paciente pidió hablar con una persona. Contactarlo por WhatsApp." };
+
+export const esSi =(t: string) => SI.test(normalizar(t));
 export const esNo = (t: string) => NO.test(normalizar(t));
 
 function pregunta(paso: Paso, datos: Datos): string {
@@ -297,10 +305,26 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   if (paso === "INICIO") {
     datos = { inicio: ctx.ahora };
     respuestas.push(M.saludo);
-    if (entrada.tipo === "texto" && /urgen|emergencia/.test(normalizar(entrada.texto))) {
-      respuestas.push(M.urgencia);
-      datos.avisoUrgencia = ctx.ahora;
+    const pendiente: NonNullable<Datos["pendiente"]> = {};
+    if (entrada.tipo === "texto") {
+      const t = normalizar(entrada.texto);
+      if (/urgen|emergencia/.test(t)) {
+        respuestas.push(M.urgencia);
+        datos.avisoUrgencia = ctx.ahora;
+      }
+      if (PIDE_PERSONA.test(t)) {
+        respuestas.push(M.persona);
+        datos.avisoPersona = ctx.ahora;
+        pendiente.pidioPersona = true;
+      }
+      const doc = extraerDocumento(entrada.texto);
+      const nombre = extraerNombre(entrada.texto);
+      if (doc) pendiente.documento = doc;
+      if (nombre) pendiente.nombre = nombre;
+    } else if (entrada.tipo === "media") {
+      pendiente.medios = [entrada.mediaId];
     }
+    if (Object.keys(pendiente).length) datos.pendiente = pendiente;
     paso = "RECOLECTANDO";
     return fin();
   }
@@ -308,7 +332,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   // la conversación queda terminada; si vuelve a escribir (o pregunta por su proceso pasada la media
   // hora del saludo), se le responde una sola vez con lo que falta.
   // Cada mensaje enviado cuenta para el límite mensual: el mismo aviso no se repite en media hora.
-  const avisar = (clave: "avisoUrgencia" | "avisoFormato", texto: string) => {
+  const avisar = (clave: "avisoUrgencia" | "avisoFormato" | "avisoPersona", texto: string) => {
     if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return;
     datos[clave] = ctx.ahora;
     respuestas.push(texto);
@@ -333,6 +357,11 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       avisar("avisoUrgencia", M.urgencia);
       return fin();
     }
+    if (PIDE_PERSONA.test(t)) {
+      acciones.push(ALERTA_PERSONA);
+      avisar("avisoPersona", M.persona);
+      return fin();
+    }
     if (t === "nueva" || t === "nueva solicitud") {
       acciones.push({ tipo: "nuevaSolicitud" });
       datos = { inicio: ctx.ahora, canal: datos.canal };
@@ -355,6 +384,12 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     if (!datos.solicitudCreada && entrada.tipo !== "otro") {
       acciones.push({ tipo: "crearSolicitud" });
       datos.solicitudCreada = true;
+      // Lo que llegó en el primer mensaje se registra ahora que el paciente aceptó.
+      const p = datos.pendiente;
+      delete datos.pendiente;
+      if (p?.documento || p?.nombre) act({ ...(p.documento ? { documento: p.documento } : {}), ...(p.nombre ? { nombre: p.nombre } : {}) });
+      for (const mediaId of p?.medios ?? []) acciones.push({ tipo: "encolar", mediaId, tipoDocumento: "DESCONOCIDO" });
+      if (p?.pidioPersona) acciones.push(ALERTA_PERSONA);
     }
     if (entrada.tipo === "media") {
       acciones.push({ tipo: "encolar", mediaId: entrada.mediaId, tipoDocumento: "DESCONOCIDO" });
@@ -366,6 +401,10 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
         acciones.push({ tipo: "alerta", codigo: "POSIBLE_URGENCIA", detalle: "El paciente mencionó una urgencia o emergencia. El bot le indicó acudir a urgencias o llamar al 123. Contactarlo según el protocolo institucional." });
         avisar("avisoUrgencia", M.urgencia);
         return fin();
+      }
+      if (PIDE_PERSONA.test(t)) {
+        acciones.push(ALERTA_PERSONA);
+        avisar("avisoPersona", M.persona);
       }
       if (/^(cancelar|ya no|no quiero continuar|desisto)$/.test(t)) {
         acciones.push({ tipo: "alerta", codigo: "PACIENTE_DESISTE", detalle: "El paciente escribió que no desea continuar. Confirmar y cerrar la solicitud con el motivo «El paciente desistió»." });

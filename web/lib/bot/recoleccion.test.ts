@@ -30,6 +30,10 @@ describe("datos escritos por el paciente", () => {
     ["Nombre: ANA LUCÍA GÓMEZ\nCC 1000000020", "Ana Lucía Gómez"],
     ["CC 1000000020 Pedro Ramírez", "Pedro Ramírez"],
     ["Hola\nCarlos Andrés Ruiz Mora\nadjunto la orden", "Carlos Andrés Ruiz Mora"],
+    ["se llama ramiro prueba", "Ramiro Prueba"],
+    ["Mi papá se llama Ramiro Prueba Gómez, cédula 16000028", "Ramiro Prueba Gómez"],
+    ["su nombre es Ana Prueba", "Ana Prueba"],
+    ["¿cómo se llama el doctor?", null],
   ])("nombre en «%s»", (texto, esperado) => expect(extraerNombre(texto)).toBe(esperado));
 });
 

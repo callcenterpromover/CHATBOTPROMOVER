@@ -27,7 +27,7 @@ const PALABRAS_VACIAS = new Set([
 // Partículas que van dentro de un nombre («María de los Ángeles»), nunca al principio ni al final.
 const CONECTORES = new Set(["de", "del", "la", "las", "los", "san"]);
 const SALUDO_INICIAL = /^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?)[\s,.!¡]*)+/u;
-const MARCADOR_NOMBRE = /(?:me llamo|mi nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
+const MARCADOR_NOMBRE = /(?:me llamo|se llama|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
 
 const sinTildes = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "");
 const clave = (p: string) => sinTildes(p).toLowerCase();

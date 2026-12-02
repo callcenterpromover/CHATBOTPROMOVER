@@ -397,6 +397,48 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(doc.respuestas).toEqual([]);
   });
 
+  it("lo escrito en el primer mensaje se guarda solo cuando el paciente continúa (aceptación)", () => {
+    const r1 = procesar(ESTADO_INICIAL, texto("Buenas, cita para mi mamá, el paciente es María de los Ángeles Prueba Ruiz cc 31.456.789"), ctx());
+    expect(r1.respuestas).toEqual([M.saludo]);
+    expect(r1.acciones).toEqual([]);
+    const r2 = procesar(r1.estado, media("m1"), ctx());
+    expect(r2.acciones).toEqual([
+      { tipo: "crearSolicitud" },
+      { tipo: "actualizar", campos: { documento: "31456789", nombre: "María de los Ángeles Prueba Ruiz" } },
+      { tipo: "encolar", mediaId: "m1", tipoDocumento: "DESCONOCIDO" },
+    ]);
+    expect(r2.estado.datos.pendiente).toBeUndefined();
+  });
+
+  it("un documento enviado como primer mensaje se encola al aceptar", () => {
+    const r1 = procesar(ESTADO_INICIAL, media("m0"), ctx());
+    expect(r1.acciones).toEqual([]);
+    const r2 = procesar(r1.estado, texto("Ana Prueba Torres 1000000023"), ctx());
+    expect(r2.acciones).toEqual([
+      { tipo: "crearSolicitud" },
+      { tipo: "encolar", mediaId: "m0", tipoDocumento: "DESCONOCIDO" },
+      { tipo: "actualizar", campos: { documento: "1000000023", nombre: "Ana Prueba Torres" } },
+    ]);
+  });
+
+  it("pedir un asesor avisa al equipo y responde una vez cada media hora", () => {
+    const r = procesar(recolectando(2, { solicitudCreada: true }), texto("quiero hablar con un asesor"), ctx());
+    expect(r.respuestas).toEqual([M.persona]);
+    expect(r.acciones.some((a) => a.tipo === "alerta" && a.codigo === "SOLICITA_PERSONA")).toBe(true);
+    const otra = procesar(r.estado, texto("asesor por favor"), ctx());
+    expect(otra.respuestas).toEqual([]);
+    expect(procesar(recolectando(2, { solicitudCreada: true }), texto("la cita es para otra persona"), ctx()).respuestas).toEqual([]);
+  });
+
+  it("si pide un asesor en el primer mensaje, la alerta sale al aceptar", () => {
+    const r1 = procesar(ESTADO_INICIAL, texto("hola, me comunica con un asesor"), ctx());
+    expect(r1.respuestas).toEqual([M.saludo, M.persona]);
+    expect(r1.acciones).toEqual([]);
+    const r2 = procesar(r1.estado, texto("ok"), ctx());
+    expect(r2.acciones.filter((a) => a.tipo === "alerta").map((a) => (a as { codigo: string }).codigo)).toEqual(["SOLICITA_PERSONA"]);
+    expect(r2.respuestas).toEqual([]);
+  });
+
   it("antes de media hora no responde aunque falte algo", () => {
     const r = procesar(recolectando(10, { solicitudCreada: true }), texto("hola?"), ctx());
     expect(r.respuestas).toEqual([]);
