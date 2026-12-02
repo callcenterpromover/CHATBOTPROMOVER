@@ -348,10 +348,10 @@ def test_historia_primero_fisioterapia_y_posterior_fisiatria():
 
 
 def test_direccionamiento_impreso_en_la_historia_no_es_autorizacion_usada():
-    hist = extraer("HISTORIA CLINICA\nVIRREY SOLIS\nNO. ORDEN DE DIRECCIONAMIENTO: 02033-2666076666\nMOTIVO DE CONSULTA: DOLOR\n")
+    hist = extraer("HISTORIA CLINICA\nVIRREY SOLIS\nNO. ORDEN DE DIRECCIONAMIENTO: 00000-0000000001\nMOTIVO DE CONSULTA: DOLOR\n")
     r = evaluar(SOLICITUD, hist, "LEGIBLE", hoy=HOY)
     assert "AUTORIZACION_POSIBLEMENTE_UTILIZADA" not in codigos(r)
-    orden = extraer("DIRECCIONAMIENTO CONSULTAS PARAMEDICAS\nNO. ORDEN DE DIRECCIONAMIENTO: 02033-2666076666\n")
+    orden = extraer("DIRECCIONAMIENTO CONSULTAS PARAMEDICAS\nNO. ORDEN DE DIRECCIONAMIENTO: 00000-0000000001\n")
     assert "AUTORIZACION_POSIBLEMENTE_UTILIZADA" in codigos(evaluar(SOLICITUD, orden, "LEGIBLE", hoy=HOY))
 
 
