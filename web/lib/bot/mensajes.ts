@@ -154,6 +154,11 @@ export const M = {
     "Si prefieres empezar de cero, escribe *CANCELAR* y luego vuelve a escribirnos.",
   sinPlan:
     "Si no tienes el plan de tratamiento, envía la orden médica y la historia clínica en su lugar.",
+  recibidoTodoConIlegible:
+    "Recibimos tus datos y documentos. El equipo de PROMOVER los revisa y te contacta para asignar la cita. " +
+    "Si aún no reenviaste la foto que no pudimos leer, envíala de nuevo con buena luz; si ya lo hiciste, no hace falta nada más. " +
+    "Por este chat la cita no queda confirmada.",
+  datoCorregido: "Listo, actualizamos el dato.",
   documentoAmbiguo:
     "Vemos más de un número de documento. ¿Cuál es el del paciente (quien va a la cita)? Escríbelo solo, sin puntos.",
 

@@ -490,6 +490,32 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(procesar(recolectando(3, { solicitudCreada: true }), texto("no la tengo"), ctx()).respuestas).toEqual([]);
   });
 
+  it("el paciente puede corregir la cédula o el nombre diciendo que corrige", () => {
+    const base = ctx({ documento: "1000000050", nombre: "Andres Prueba" });
+    const c = procesar(recolectando(3, { solicitudCreada: true }), texto("Perdón, me equivoqué, la cédula es 1000000051"), base);
+    expect(c.acciones).toEqual([{ tipo: "actualizar", campos: { documento: "1000000051" } }]);
+    expect(c.respuestas).toEqual([M.datoCorregido]);
+    const n = procesar(recolectando(3, { solicitudCreada: true }), texto("Corrijo: el nombre completo es Andrés Felipe Prueba Soto"), base);
+    expect(n.acciones).toEqual([{ tipo: "actualizar", campos: { nombre: "Andrés Felipe Prueba Soto" } }]);
+    // Sin decir que corrige, no se cambia lo que ya estaba.
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("1000000099"), base).acciones).toEqual([]);
+  });
+
+  it("«en urgencias» (el servicio) no es una urgencia", () => {
+    const r = procesar(recolectando(3, { solicitudCreada: true }), texto("Me dieron la orden en urgencias la semana pasada"), ctx());
+    expect(r.respuestas).toEqual([]);
+    expect(r.acciones.some((a) => a.tipo === "alerta")).toBe(false);
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("es una emergencia"), ctx()).respuestas).toEqual([M.urgencia]);
+  });
+
+  it("no declara completa mientras quede un documento por leer, y avisa si uno salió ilegible", () => {
+    const sol = ctx({ documento: "1", nombre: "Ana Prueba" });
+    const leyendo = [{ tipo_documento: "PLAN", estado: "COMPLETADO" }, { tipo_documento: "DESCONOCIDO", estado: "PENDIENTE" }];
+    expect(procesar(recolectando(5, { solicitudCreada: true }), texto("listo"), { ...sol, documentos: leyendo }).respuestas).toEqual([]);
+    const ilegible = [{ tipo_documento: "PLAN", estado: "COMPLETADO" }, { tipo_documento: "DESCONOCIDO", estado: "REENVIO_REQUERIDO" }];
+    expect(procesar(recolectando(5, { solicitudCreada: true }), texto("listo"), { ...sol, documentos: ilegible }).respuestas).toEqual([M.recibidoTodoConIlegible]);
+  });
+
   it("antes de media hora no responde aunque falte algo", () => {
     const r = procesar(recolectando(10, { solicitudCreada: true }), texto("hola?"), ctx());
     expect(r.respuestas).toEqual([]);

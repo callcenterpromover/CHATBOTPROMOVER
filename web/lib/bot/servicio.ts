@@ -7,7 +7,7 @@ import { crearClienteAdmin } from "@/lib/supabase/admin";
 import { enviar } from "./canal";
 import { botActivo } from "./estado";
 import { M } from "./mensajes";
-import { estadoRecoleccion, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
+import { estadoRecoleccion, hayIlegibles, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
 import { ESTADO_INICIAL, procesar, type Accion, type Canal, type Datos, type Entrada, type Estado, type Paso } from "./motor";
 
 const MAX_DOCUMENTOS_POR_SOLICITUD = 30;
@@ -192,7 +192,8 @@ export async function avisarDocumentoProcesado(trabajoId: number) {
 
   let texto: string | null = null;
   // Flujo corto: si con este documento ya llegó todo, se le avisa al paciente y la conversación termina.
-  if (conv.paso === "RECOLECTANDO" && trabajo.estado !== "REENVIO_REQUERIDO") {
+  // También cuando el último documento leído salió ilegible: el aviso final ya pide reenviarlo.
+  if (conv.paso === "RECOLECTANDO") {
     const [{ data: s }, { data: docs }, { data: cs }] = await Promise.all([
       db.from("solicitudes").select("documento, nombre").eq("id", trabajo.solicitud_id).maybeSingle(),
       db.from("trabajos_ocr").select("tipo_documento, estado").eq("solicitud_id", trabajo.solicitud_id),
@@ -207,7 +208,7 @@ export async function avisarDocumentoProcesado(trabajoId: number) {
         .eq("paso", "RECOLECTANDO")
         .select("telefono");
       if (!cerrada?.length) return "ya_avisado";
-      texto = M.recibidoTodo;
+      texto = hayIlegibles((docs ?? []) as DocumentoRecibido[]) ? M.recibidoTodoConIlegible : M.recibidoTodo;
     }
   }
   if (!texto && trabajo.estado === "REENVIO_REQUERIDO") {

@@ -11,6 +11,16 @@ describe("datos escritos por el paciente", () => {
     ["celular 3001234567, cédula 1000000020", "1000000020"],
     ["orden 4567890", null],
     ["Laura Prueba\n1.000.000.020", "1000000020"],
+    ["Mi cédula es 1000000020.", "1000000020"],
+    ["pasaporte AB1234567", "AB1234567"],
+    ["Me llamo John Prueba Smith, pasaporte AB1234567", "AB1234567"],
+    ["código AB1234567", null],
+    ["Gilberto Prueba Paz, cc 94512", "94512"],
+    ["tengo 94512 pesos", null],
+    ["cc 1000-000-053", "1000000053"],
+    ["la cita fue el 12-05-2026", null],
+    ["registro civil 1100000031", "1100000031"],
+    ["Médico: Dr. Ficticio. Registro 123456.", null],
   ])("documento en «%s»", (texto, esperado) => expect(extraerDocumento(texto)).toBe(esperado));
 
   it.each([
@@ -38,6 +48,12 @@ describe("datos escritos por el paciente", () => {
     ["Hola, Salud Total, terapia", null],
     ["Cali, Valle del Cauca", null],
     ["Hola, quiero una cita, gracias", null],
+    ["me llamo josé maría peña-gómez 1000000054", "José María Peña-Gómez"],
+    ["My name is Mary Prueba, ID 1000000059", "Mary Prueba"],
+    ["Hello, I need an appointment", null],
+    ["Me llamo John Prueba Smith, pasaporte AB1234567", "John Prueba Smith"],
+    ["Ahora mi hijo: Mateo Prueba Ramos TI 1100000057", "Mateo Prueba Ramos"],
+    ["Perdón, me equivoqué, la cédula es 1000000051", null],
   ])("nombre en «%s»", (texto, esperado) => expect(extraerNombre(texto)).toBe(esperado));
 });
 

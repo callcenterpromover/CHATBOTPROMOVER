@@ -26,19 +26,27 @@ const PALABRAS_VACIAS = new Set([
   // EPS y lugares: «Salud Total», «Nueva EPS», «Cali, Valle» no son nombres.
   "salud", "total", "sos", "sura", "sanitas", "coomeva", "compensar", "famisanar", "emssanar", "asmet", "comfenalco",
   "cali", "valle", "cauca", "barrio", "sede", "consulta", "cirugia", "rodilla", "hombro", "columna", "espalda",
+  // Documentos, correcciones y saludos en inglés: «pasaporte», «perdón, me equivoqué», «My name is…».
+  "pasaporte", "passport", "extranjeria", "tarjeta", "identidad", "registro", "civil", "rc", "ce", "pa", "id",
+  "perdon", "disculpa", "disculpe", "equivoque", "corrijo", "correccion", "corregir", "ahora", "otra", "otro",
+  "my", "name", "is", "i", "need", "appointment", "hello", "hi", "the", "for", "please", "thanks",
 ]);
 // Partículas que van dentro de un nombre («María de los Ángeles»), nunca al principio ni al final.
 const CONECTORES = new Set(["de", "del", "la", "las", "los", "san"]);
 const SALUDO_INICIAL = /^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?)[\s,.!¡]*)+/u;
-const MARCADOR_NOMBRE = /(?:me llamo|se llama|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
+const MARCADOR_NOMBRE = /(?:me llamo|se llama|my name is|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
 
 const sinTildes = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "");
 const clave = (p: string) => sinTildes(p).toLowerCase();
-const capitalizar = (p: string) =>
-  CONECTORES.has(clave(p)) ? p.toLowerCase() : p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+const capitalizar = (p: string): string =>
+  CONECTORES.has(clave(p))
+    ? p.toLowerCase()
+    : p.split("-").map((x) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase()).join("-");
+// Una palabra de nombre: letras, o apellidos compuestos con guion («Peña-Gómez»).
+const PALABRA_NOMBRE = /^\p{L}+(?:-\p{L}+)*$/u;
 
 // Antes de un número, estas palabras dicen que no es la cédula (celular, orden, autorización…).
-const NO_ES_CEDULA = /(?:cel|celular|tel|telefono|whatsapp|contacto|orden|autorizacion|radicado|nit|historia|edad)\W*(?:\w+\W+){0,2}$/;
+const NO_ES_CEDULA = /(?:cel|celular|tel|telefono|whatsapp|contacto|orden|autorizacion|radicado|nit|historia|edad|registro(?!\W*civil)|pasaporte|passport|extranjeria)\W*(?:\w+\W+){0,2}$/;
 
 /** Número de cédula escrito en el texto (6 a 11 dígitos, con o sin puntos o espacios).
  *  No toma celulares (10 dígitos que empiezan por 3) ni números que el texto presenta como otra cosa. */
@@ -48,18 +56,31 @@ export function extraerDocumento(texto: string): string | null {
 
 /** Todos los números de documento distintos del texto (p. ej. la cédula del acudiente y la TI del hijo). */
 export function extraerDocumentos(texto: string): string[] {
-  const re = /(?<![\d.])(\d{1,3}(?:[.\s]\d{3}){1,3}|\d{6,11})(?![\d.])/g;
   const encontrados: string[] = [];
+  const agregar = (d: string) => {
+    if (!encontrados.includes(d)) encontrados.push(d);
+  };
+  // Pasaporte o cédula de extranjería: letras y números después de la palabra («pasaporte AB1234567»).
+  for (const m of texto.matchAll(/\b(?:pasaporte|passport|pa|c\.?\s?e\.?|extranjer[ií]a)\s*(?:n(?:o|°|º|úmero|umero)\.?\s*)?[:#]?\s*([A-Za-z0-9]{5,15})\b/giu)) {
+    if (/\d/.test(m[1])) agregar(m[1].toUpperCase());
+  }
+  // Números: con o sin separadores de miles (puntos, espacios o guiones). Un número pegado a letras
+  // («AB1234567») no es una cédula; un punto al final de la frase no impide leerla.
+  const re = /(?<![\p{L}\d]|\d[.\s-])(\d{1,4}(?:[.\s-]\d{3}){1,3}|\d{4,11})(?!\d|[.\s-]\d|\p{L})/gu;
   for (const m of texto.matchAll(re)) {
     const digitos = m[1].replace(/\D/g, "");
-    if (digitos.length < 6 || digitos.length > 11) continue;
+    if (digitos.length < 4 || digitos.length > 11) continue;
     if (digitos.length === 10 && digitos.startsWith("3")) continue; // celular colombiano
     const antes = clave(texto.slice(0, m.index).split(/[\n,;\d]/).at(-1) ?? ""); // desde el número o la coma anterior
     if (NO_ES_CEDULA.test(antes)) continue;
-    if (!encontrados.includes(digitos)) encontrados.push(digitos);
+    // Cédulas antiguas de 4 o 5 dígitos: solo si el texto dice que es la cédula («cc 94512»).
+    if (digitos.length < 6 && !MARCA_CEDULA.test(antes)) continue;
+    agregar(digitos);
   }
   return encontrados;
 }
+
+const MARCA_CEDULA = /(?:\bc\W?c|cedula|documento|identificacion|registro\W*civil|\br\W?c|\bti|\bt\W?i)\W*(?:es\W*|numero\W*|no\W*)?$/;
 
 /** Palabras (solo letras) de un trozo de texto, sin números ni la sigla «CC». */
 function palabras(trozo: string): string[] | null {
@@ -89,7 +110,7 @@ export function extraerNombre(texto: string): string | null {
       const ps: string[] = [];
       for (const p of resto.split(/[\s,.!?¡¿]+/).filter(Boolean)) {
         if (/\d/.test(p) || /^c\.?c\.?$/i.test(p)) break;
-        if (!/^\p{L}+$/u.test(p) || PALABRAS_VACIAS.has(clave(p))) break;
+        if (!PALABRA_NOMBRE.test(p) || PALABRAS_VACIAS.has(clave(p))) break;
         ps.push(p);
       }
       while (ps.length && CONECTORES.has(clave(ps.at(-1)!))) ps.pop();
@@ -98,8 +119,9 @@ export function extraerNombre(texto: string): string | null {
       continue;
     }
     if (/[?¿]/.test(linea)) continue;
-    // La línea completa o, si trae comas («Pedro Prueba, 1000000033, terapia física»), cada trozo.
-    for (const trozo of [linea, ...(linea.includes(",") ? linea.split(",") : [])]) {
+    // La línea completa o, si trae comas o dos puntos («Pedro Prueba, 1000000033, terapia física»;
+    // «Ahora mi hijo: Mateo Prueba Ramos TI …»), cada trozo.
+    for (const trozo of [linea, ...(/[,:]/.test(linea) ? linea.split(/[,:]/) : [])]) {
       const n = soloNombre(trozo.trim());
       if (n) return n;
     }
@@ -110,7 +132,10 @@ export function extraerNombre(texto: string): string | null {
 /** El trozo es únicamente un nombre (quitando saludo inicial y cédula), o null. */
 function soloNombre(trozo: string): string | null {
   const sinSaludo = trozo.slice(clave(trozo).match(SALUDO_INICIAL)?.[0].length ?? 0);
-  const sinCedula = sinSaludo.replace(/\b(?:c\.?\s?c\.?|cedula|cédula)\b\.?:?/giu, " ");
+  const sinCedula = sinSaludo.replace(
+    /(?<!\p{L})(?:c\.?\s?c|cedula|cédula|t\.?\s?i|r\.?\s?c|c\.?\s?e|tarjeta de identidad|registro civil)(?!\p{L})\.?:?/giu,
+    " ",
+  );
   const ps = palabras(sinCedula);
   if (!ps || ps.some((p) => PALABRAS_VACIAS.has(clave(p)))) return null;
   return comoNombre(ps);
@@ -136,8 +161,10 @@ export function estadoRecoleccion(d: DatosRecoleccion, docs: DocumentoRecibido[]
   const leidos = docs.filter((x) => x.estado === "COMPLETADO");
   const tipos = new Set(leidos.map((x) => x.tipo_documento));
   const docsOk = tipos.has("PLAN") || (tipos.has("ORDEN") && tipos.has("HISTORIA"));
-  if (docsOk && !faltanDatos.length) return { tipo: "COMPLETA" };
+  // Mientras quede un documento por leer no se declara completa: así el aviso final llega una sola vez
+  // y después de cualquier pedido de reenvío, no antes.
   if (docs.some((x) => x.estado === "PENDIENTE" || x.estado === "EN_PROCESO")) return { tipo: "LEYENDO" };
+  if (docsOk && !faltanDatos.length) return { tipo: "COMPLETA" };
   if (!docsOk && leidos.some((x) => x.tipo_documento === "DESCONOCIDO" || x.tipo_documento === "AUTORIZACION")) {
     return { tipo: "EN_REVISION", faltanDatos };
   }
@@ -149,6 +176,11 @@ export function estadoRecoleccion(d: DatosRecoleccion, docs: DocumentoRecibido[]
         ? ["la orden médica"]
         : ["la orden médica", "la historia clínica (o, si ya estás en terapias, solo el plan de tratamiento)"];
   return { tipo: "FALTAN", faltan: [...faltanDatos, ...faltanDocs] };
+}
+
+/** ¿Alguno de los documentos no se pudo leer y se pidió reenviarlo? */
+export function hayIlegibles(docs: DocumentoRecibido[]): boolean {
+  return docs.some((x) => x.estado === "REENVIO_REQUERIDO");
 }
 
 /** ¿El paciente pregunta por su proceso? («¿qué falta?», «¿cómo va mi solicitud?», «¿ya me llamaron?»…). */

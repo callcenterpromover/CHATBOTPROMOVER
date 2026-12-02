@@ -8,7 +8,7 @@
 import { franjasPara, opcionesPaciente, serviciosPara, type Catalogo, type ServicioCita } from "../horarios";
 import { claseServicio, diasDesde, DIAS_MAX_INASISTENCIA, interpretarUltimaAsistencia, requiereHistoria, requiereOps } from "./flujo";
 import { M } from "./mensajes";
-import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, extraerDocumentos, extraerNombre, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
+import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, extraerDocumentos, extraerNombre, hayIlegibles, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
 
 export type Canal = "whatsapp";
 
@@ -133,6 +133,14 @@ const NO_TENGO = /\bno (la |lo |las |los )?tengo\b|\bno tengo (orden|ops|plan|hi
 
 // Pedir una persona (flujo corto). Más estricto que la regla del flujo por pasos: «para otra persona» no cuenta.
 const PIDE_PERSONA = /\b(asesor|asesora|humano|agente|operador|operadora|hablar con (alguien|una persona))\b/;
+// El paciente corrige un dato que ya dio.
+const CORRIGE = /\b(perdon|disculpa|disculpe|me equivoque|equivocad[oa]|corrijo|correccion|corregir|corrige|error|la correcta|el correcto|en realidad|no es ese|esta mal|era mal)\b/;
+
+/** Urgencia de verdad: «es urgente», «una emergencia». «Me dieron la orden en urgencias» (el servicio) no cuenta. */
+export function esUrgencia(t: string): boolean {
+  return /\b(urgente|urgentes|urgentemente|urgencia|emergencia)\b/.test(t);
+}
+
 const CANCELAR = /^(cancelar|ya no|no quiero continuar|desisto)$/;
 // Respuesta negativa al aviso de tratamiento de datos (antes de que exista la solicitud).
 const RECHAZO = /^(no|n|no acepto|no autorizo|no gracias|no quiero|no estoy de acuerdo)$/;
@@ -313,7 +321,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     const pendiente: NonNullable<Datos["pendiente"]> = {};
     if (entrada.tipo === "texto") {
       const t = normalizar(entrada.texto);
-      if (/urgen|emergencia/.test(t)) {
+      if (esUrgencia(t)) {
         respuestas.push(M.urgencia);
         datos.avisoUrgencia = ctx.ahora;
       }
@@ -366,7 +374,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       acciones.push({ tipo: "encolar", mediaId: entrada.mediaId, tipoDocumento: "DESCONOCIDO" });
       return fin(); // queda en la solicitud, sin respuesta
     }
-    if (/urgen|emergencia/.test(t)) {
+    if (esUrgencia(t)) {
       acciones.push({ tipo: "alerta", codigo: "POSIBLE_URGENCIA", detalle: "El paciente mencionó una urgencia o emergencia. El bot le indicó acudir a urgencias o llamar al 123. Contactarlo según el protocolo institucional." });
       avisar("avisoUrgencia", M.urgencia);
       return fin();
@@ -419,7 +427,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     }
     if (entrada.tipo === "texto") {
       const t = normalizar(entrada.texto);
-      if (/urgen|emergencia/.test(t)) {
+      if (esUrgencia(t)) {
         acciones.push({ tipo: "alerta", codigo: "POSIBLE_URGENCIA", detalle: "El paciente mencionó una urgencia o emergencia. El bot le indicó acudir a urgencias o llamar al 123. Contactarlo según el protocolo institucional." });
         avisar("avisoUrgencia", M.urgencia);
         return fin();
@@ -439,10 +447,14 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
         const guia = /\borden\b/.test(t) ? M.faltaOrden : /\bhistoria\b/.test(t) ? M.faltaHistoria : /\bplan\b/.test(t) ? M.sinPlan : null;
         if (guia) avisar("avisoSinDocumento", guia);
       }
-      const docs = sol.documento ? [] : extraerDocumentos(entrada.texto);
+      // Un dato ya guardado solo se reemplaza si el paciente dice que lo corrige («perdón, la cédula es…»).
+      const corrige = CORRIGE.test(t);
+      const docs = sol.documento && !corrige ? [] : extraerDocumentos(entrada.texto);
       if (docs.length > 1) respuestas.push(M.documentoAmbiguo);
-      const doc = docs.length === 1 ? docs[0] : null;
-      const nombre = sol.nombre ? null : extraerNombre(entrada.texto);
+      const doc = docs.length === 1 && docs[0] !== sol.documento ? docs[0] : null;
+      const leido = sol.nombre && !corrige ? null : extraerNombre(entrada.texto);
+      const nombre = leido && leido !== sol.nombre ? leido : null;
+      if (corrige && ((doc && sol.documento) || (nombre && sol.nombre))) respuestas.push(M.datoCorregido);
       if (doc || nombre) act({ ...(doc ? { documento: doc } : {}), ...(nombre ? { nombre } : {}) });
     } else {
       avisar("avisoFormato", entrada.tipo === "audio" ? M.audio : M.noSoportado);
@@ -453,7 +465,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       paso = "FINAL";
       datos.completa = true;
       datos.recordado = ctx.ahora; // un «gracias» enseguida no recibe otra respuesta
-      respuestas.push(M.recibidoTodo);
+      respuestas.push(hayIlegibles(ctx.documentos ?? []) ? M.recibidoTodoConIlegible : M.recibidoTodo);
       return fin();
     }
     if (responder) {
@@ -480,7 +492,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   }
   if (entrada.tipo === "texto") {
     const t = normalizar(entrada.texto);
-    if (/urgen|emergencia/.test(t)) {
+    if (esUrgencia(t)) {
       if (hayConsentimiento)
         acciones.push({
           tipo: "alerta",
