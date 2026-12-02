@@ -144,9 +144,6 @@ export const M = {
     "Por favor escribe la información por este chat. Aquí no podemos atender audios ni llamadas.",
   noSoportado: "Por este canal solo recibimos texto, fotos y archivos PDF.",
 
-  // PRELIMINAR: protocolo de urgencias pendiente de aprobación institucional (documento 08, pendiente 10).
-  urgencia:
-    "Este canal no atiende urgencias. Si el paciente tiene una urgencia, acude al servicio de urgencias más cercano o llama a la línea 123.",
   persona: "Listo, le avisamos al equipo que quieres hablar con una persona y te contactarán. Mientras tanto puedes seguir con la solicitud.",
   cancelada: "Entendido, no seguimos con la solicitud. Si cambias de opinión, escríbenos.",
   nuevaEnCurso:

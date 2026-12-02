@@ -54,7 +54,6 @@ export type Datos = {
   recordado?: string; // flujo corto: último aviso de lo que falta
   ultimaEntrada?: string; // flujo corto: último mensaje del paciente (30 min de silencio = conversación terminada)
   completa?: boolean; // flujo corto: llegó todo
-  avisoUrgencia?: string; // último aviso de urgencias enviado (no se repite en 30 min)
   avisoFormato?: string; // último aviso de «solo texto, fotos y PDF» (no se repite en 30 min)
   avisoReenvio?: string; // último pedido de reenviar un documento ilegible (lo escribe servicio.ts)
   recordatorios?: number; // flujo corto: cuántas veces se le dijo lo que falta (tope MAX_RECORDATORIOS)
@@ -66,7 +65,8 @@ export type Datos = {
   avisoPersona?: string; // última respuesta a «quiero hablar con un asesor» (no se repite en 30 min)
   // Lo que el paciente mandó en el primer mensaje, antes de leer el aviso de tratamiento de datos.
   // Se aplica a la solicitud solo si continúa la conversación (la aceptación); si no, no se usa.
-  pendiente?: { documento?: string; nombre?: string; medios?: string[]; pidioPersona?: boolean; cambioCita?: boolean };
+  pendiente?: { documento?: string; nombre?: string; medios?: string[]; pidioPersona?: boolean; cambioCita?: boolean; epsOtra?: string };
+  avisoEps?: string; // último aviso de «solo atendemos Salud Total y SOS»
 };
 
 const OPCION_ESPECIALISTAS = 0;
@@ -164,12 +164,6 @@ const ANUNCIA_ENVIO =
 const CAMBIO_CITA =
   /\b(cancelar|cancelo|cambiar|mover|reprogramar|aplazar)( la| mi)? cita (del|de el|para el|que tengo|asignada|programada)\b|\breprogram\w*\b/;
 
-/** Urgencia de verdad: «es urgente», «una emergencia». «Me dieron la orden en urgencias» (el servicio) no cuenta. */
-export function esUrgencia(t: string): boolean {
-  // «No es urgente», «nada urgente», «sin urgencia» no cuentan.
-  const sinNegadas = t.replace(/\b(no es|no son|nada|sin|no tan|no muy|no hay)( una| tan| muy)? (urgente|urgentes|urgencia|emergencia)\b/g, " ");
-  return /\b(urgente|urgentes|urgentemente|urgencia|emergencia)\b/.test(sinNegadas);
-}
 
 // Desistir: la palabra sola o una frase clara («ya no quiero la cita», «desisto de la cita», «cancelen
 // la solicitud»). «Ya no me duele tanto» no cuenta.
@@ -181,6 +175,23 @@ const CANCELAR = { test: (t: string) => CANCELAR_FRASE.test(t) && !SIGUE.test(t)
 // Respuesta negativa al aviso de tratamiento de datos (antes de que exista la solicitud).
 const RECHAZO = /^(no|n|no acepto|no autorizo|no gracias|no quiero|no estoy de acuerdo)$/;
 const ALERTA_DESISTE: Accion = { tipo: "alerta", codigo: "PACIENTE_DESISTE", detalle: "El paciente escribió que no desea continuar. Confirmar y cerrar la solicitud con el motivo «El paciente desistió»." };
+const ALERTA_EPS: Accion = { tipo: "alerta", codigo: "EPS_FUERA_DE_ALCANCE", detalle: "El paciente dice que su EPS no es Salud Total ni SOS. El bot le indicó que el equipo revisará si se puede atender." };
+// EPS que este canal no atiende (solo Salud Total y SOS). Devuelve el nombre como lo escribió el paciente.
+const EPS_OTRAS: [RegExp, string][] = [
+  [/\bsanitas\b/, "Sanitas"], [/\bsura\b/, "Sura"], [/\bnueva eps\b/, "Nueva EPS"], [/\bcoomeva\b/, "Coomeva"],
+  [/\bcompensar\b/, "Compensar"], [/\bfamisanar\b/, "Famisanar"], [/\bemssanar\b/, "Emssanar"], [/\basmet\b/, "Asmet Salud"],
+  [/\bcomfenalco\b/, "Comfenalco"], [/\bcoosalud\b/, "Coosalud"], [/\bmutual ser\b/, "Mutual Ser"], [/\baliansalud\b/, "Aliansalud"],
+  [/\bsavia salud\b/, "Savia Salud"], [/\bmedimas\b/, "Medimás"],
+];
+function epsNoAtendida(t: string): string | null {
+  if (/\b(salud total|sos|servicio occidental)\b/.test(t)) return null;
+  return EPS_OTRAS.find(([re]) => re.test(t))?.[1] ?? null;
+}
+// Mensaje que solo agradece o confirma («gracias», «ok», un emoji): no pide respuesta.
+function esCortesia(t: string): boolean {
+  const letras = t.replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+  return !letras || /^(muchas |mil )?gracias( por (la|su) (atencion|ayuda|informacion))?( (doctor|doctora|senor|senora))?$|^(ok|okey|vale|listo|perfecto|bueno|dale|bendiciones|igualmente|de nada|amen|entendido|super)( gracias)?$/.test(letras);
+}
 const ALERTA_CAMBIO_CITA: Accion = { tipo: "alerta", codigo: "CAMBIO_CITA", detalle: "El paciente quiere cancelar o cambiar una cita ya asignada. Contactarlo por WhatsApp." };
 const ALERTA_PERSONA: Accion = { tipo: "alerta", codigo: "SOLICITA_PERSONA", detalle: "El paciente pidió hablar con una persona. Contactarlo por WhatsApp." };
 
@@ -353,21 +364,25 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   // --- Primer mensaje ------------------------------------------------------------------
   // Flujo corto (2026-11-24): un solo saludo pide todo; lo que el paciente envíe después se recoge en silencio.
   if (paso === "INICIO") {
+    // «Gracias», «ok» o un emoji sueltos (p. ej. después de cancelar) no abren una conversación nueva.
+    if (entrada.tipo === "texto" && esCortesia(normalizar(entrada.texto))) return { estado: ESTADO_INICIAL, respuestas: [], acciones: [] };
     datos = { inicio: ctx.ahora };
     respuestas.push(M.saludo);
     const pendiente: NonNullable<Datos["pendiente"]> = {};
     if (entrada.tipo === "texto") {
       const t = normalizar(entrada.texto);
-      if (esUrgencia(t)) {
-        respuestas.push(M.urgencia);
-        datos.avisoUrgencia = ctx.ahora;
-      }
       if (PIDE_PERSONA.test(t)) {
         respuestas.push(M.persona);
         datos.avisoPersona = ctx.ahora;
         pendiente.pidioPersona = true;
       }
       // Paciente con cita ya asignada que escribe para cancelarla o cambiarla: la alerta sale cuando continúa.
+      const epsOtra = epsNoAtendida(t);
+      if (epsOtra) {
+        respuestas.push(M.epsFueraDeAlcance);
+        datos.avisoEps = ctx.ahora;
+        pendiente.epsOtra = epsOtra;
+      }
       if (CAMBIO_CITA.test(t) || CANCELAR.test(t)) {
         respuestas.push(M.cambioCita);
         datos.avisoCambioCita = ctx.ahora;
@@ -390,7 +405,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   // hora del saludo), se le responde una sola vez con lo que falta.
   // Cada mensaje enviado cuenta para el límite mensual: el mismo aviso no se repite en media hora.
   const avisar = (
-    clave: "avisoUrgencia" | "avisoFormato" | "avisoPersona" | "avisoSinDocumento" | "avisoDocumentoExtra" | "avisoCambioCita" | "otroPaciente",
+    clave: "avisoFormato" | "avisoPersona" | "avisoSinDocumento" | "avisoDocumentoExtra" | "avisoCambioCita" | "otroPaciente" | "avisoEps",
     texto: string,
   ): boolean => {
     if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return false;
@@ -431,11 +446,6 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       }
       return fin();
     }
-    if (esUrgencia(t)) {
-      acciones.push({ tipo: "alerta", codigo: "POSIBLE_URGENCIA", detalle: "El paciente mencionó una urgencia o emergencia. El bot le indicó acudir a urgencias o llamar al 123. Contactarlo según el protocolo institucional." });
-      avisar("avisoUrgencia", M.urgencia);
-      return fin();
-    }
     if (PIDE_PERSONA.test(t)) {
       acciones.push(ALERTA_PERSONA);
       avisar("avisoPersona", M.persona);
@@ -472,7 +482,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       }
       if (respuestas.length) return fin();
     }
-    if (responder) {
+    if (responder && !esCortesia(t)) {
       datos.recordado = ctx.ahora;
       respuestas.push(M.solicitudCompleta);
     }
@@ -502,6 +512,10 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       for (const mediaId of p?.medios ?? []) acciones.push({ tipo: "encolar", mediaId, tipoDocumento: "DESCONOCIDO" });
       if (p?.pidioPersona) acciones.push(ALERTA_PERSONA);
       if (p?.cambioCita) acciones.push(ALERTA_CAMBIO_CITA);
+      if (p?.epsOtra) {
+        act({ eps: "OTRA", eps_texto: p.epsOtra });
+        acciones.push(ALERTA_EPS);
+      }
     }
     if (entrada.tipo === "media") {
       acciones.push({ tipo: "encolar", mediaId: entrada.mediaId, tipoDocumento: "DESCONOCIDO" });
@@ -509,16 +523,19 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     }
     if (entrada.tipo === "texto") {
       const t = normalizar(entrada.texto);
-      if (esUrgencia(t)) {
-        acciones.push({ tipo: "alerta", codigo: "POSIBLE_URGENCIA", detalle: "El paciente mencionó una urgencia o emergencia. El bot le indicó acudir a urgencias o llamar al 123. Contactarlo según el protocolo institucional." });
-        avisar("avisoUrgencia", M.urgencia);
-        return fin();
-      }
       if (PIDE_PERSONA.test(t)) {
         acciones.push(ALERTA_PERSONA);
         avisar("avisoPersona", M.persona);
       }
-      if (CAMBIO_CITA.test(t)) return cambioCita();
+      // Cancelar o cambiar una cita ya asignada: se avisa al equipo y se guardan los datos del mismo mensaje.
+      if (CAMBIO_CITA.test(t)) cambioCita();
+      // EPS que no se atiende por este canal: se registra, se avisa una vez y el equipo decide.
+      const epsOtra = epsNoAtendida(t);
+      if (epsOtra && sol.eps !== "OTRA") {
+        act({ eps: "OTRA", eps_texto: epsOtra });
+        acciones.push(ALERTA_EPS);
+        avisar("avisoEps", M.epsFueraDeAlcance);
+      }
       if (CANCELAR.test(t)) return desistir();
       // «NUEVA» a mitad de una solicitud: se explica en vez de ignorarlo (la actual sigue abierta).
       if (yaCreada && ES_NUEVA.test(t)) {
@@ -594,16 +611,6 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   }
   if (entrada.tipo === "texto") {
     const t = normalizar(entrada.texto);
-    if (esUrgencia(t)) {
-      if (hayConsentimiento)
-        acciones.push({
-          tipo: "alerta",
-          codigo: "POSIBLE_URGENCIA",
-          detalle: "El paciente mencionó una urgencia o emergencia. El bot le indicó acudir a urgencias o llamar al 123. Contactarlo según el protocolo institucional.",
-        });
-      respuestas.push(M.urgencia, preguntar(paso));
-      return fin();
-    }
     if (/\b(asesor|asesora|persona|humano|agente|hablar con alguien|operador)\b/.test(t)) {
       if (hayConsentimiento)
         acciones.push({

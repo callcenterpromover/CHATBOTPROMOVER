@@ -205,18 +205,6 @@ describe("mensajes especiales", () => {
     expect(r.estado.paso).toBe("DOCUMENTO");
   });
 
-  it("urgencia: indica urgencias/123 y crea alerta", () => {
-    const r = procesar(enDocumento, texto("es una urgencia, me duele mucho"), ctx());
-    expect(r.respuestas[0]).toBe(M.urgencia);
-    expect(r.acciones).toEqual([expect.objectContaining({ tipo: "alerta", codigo: "POSIBLE_URGENCIA" })]);
-  });
-
-  it("urgencia antes de autorizar: responde pero no registra", () => {
-    const r = procesar({ paso: "CONSENTIMIENTO", datos: {} }, texto("urgente"), ctx());
-    expect(r.respuestas[0]).toBe(M.urgencia);
-    expect(r.acciones).toEqual([]);
-  });
-
   it("pedir una persona crea alerta", () => {
     const r = procesar(enDocumento, texto("quiero hablar con un asesor"), ctx());
     expect(r.acciones).toEqual([expect.objectContaining({ codigo: "SOLICITA_PERSONA" })]);
@@ -596,9 +584,38 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(sigue.acciones).toContainEqual({ tipo: "actualizar", campos: { documento: "1100000115", nombre: "Mateo Prueba Soto" } });
   });
 
-  it("«no es urgente» no es una urgencia", () => {
-    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("no es urgente, pero necesito la cita"), ctx()).respuestas).toEqual([]);
-    expect(procesar(ESTADO_INICIAL, texto("Hola, no es urgente"), ctx()).respuestas).toEqual([M.saludo]);
+  it("PROMOVER no presta urgencias: «es urgente» no cambia nada y los datos del mensaje se guardan", () => {
+    const r = procesar(recolectando(3, { solicitudCreada: true }), texto("Es urgente, mi papá Pedro Prueba Ruiz cc 1000000134 no puede caminar"), ctx());
+    expect(r.respuestas).toEqual([]);
+    expect(r.acciones).toEqual([{ tipo: "actualizar", campos: { documento: "1000000134", nombre: "Pedro Prueba Ruiz" } }]);
+    expect(procesar(ESTADO_INICIAL, texto("Hola, es urgente"), ctx()).respuestas).toEqual([M.saludo]);
+  });
+
+  it("cambio de cita con datos: avisa al equipo y guarda los datos", () => {
+    const r = procesar(recolectando(3, { solicitudCreada: true }), texto("Quiero reprogramar la cita de Marta Prueba Gil, cc 1000000135"), ctx());
+    expect(r.respuestas).toEqual([M.cambioCita]);
+    expect(r.acciones).toContainEqual({ tipo: "actualizar", campos: { documento: "1000000135", nombre: "Marta Prueba Gil" } });
+  });
+
+  it("EPS que no se atiende: avisa una vez, la registra como OTRA y alerta al equipo", () => {
+    const r = procesar(recolectando(3, { solicitudCreada: true }), texto("Mi EPS es Sanitas, Nelly Prueba Paz 1000000138"), ctx());
+    expect(r.respuestas).toEqual([M.epsFueraDeAlcance]);
+    expect(r.acciones).toContainEqual({ tipo: "actualizar", campos: { eps: "OTRA", eps_texto: "Sanitas" } });
+    expect(r.acciones.some((a) => a.tipo === "alerta" && a.codigo === "EPS_FUERA_DE_ALCANCE")).toBe(true);
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("Es de Salud Total, no de Sanitas"), ctx()).respuestas).toEqual([]);
+    const inicio = procesar(ESTADO_INICIAL, texto("Hola, tengo Sura"), ctx());
+    expect(inicio.respuestas).toEqual([M.saludo, M.epsFueraDeAlcance]);
+    expect(procesar(inicio.estado, texto("ok sigo"), ctx()).acciones).toContainEqual({ tipo: "actualizar", campos: { eps: "OTRA", eps_texto: "Sura" } });
+  });
+
+  it("«gracias», «ok» o un emoji no reciben respuesta (ni saludo nuevo ni estado)", () => {
+    for (const c of ["Gracias por la atención", "ok", "👍", "Muchas gracias"]) {
+      const r = procesar(ESTADO_INICIAL, texto(c), ctx());
+      expect(r.respuestas, c).toEqual([]);
+      expect(r.estado).toEqual(ESTADO_INICIAL);
+    }
+    const final: Estado = { paso: "FINAL", datos: { inicio: AHORA, solicitudCreada: true, completa: true, recordado: "2026-11-15T07:00:00.000Z", ultimaEntrada: "2026-11-15T07:00:00.000Z" } };
+    expect(procesar(final, texto("Gracias"), ctx()).respuestas).toEqual([]);
   });
 
   it("el nombre de pila se conserva entre mensajes («Juan», cédula, «Prueba Gómez»; «Mi nombre es María»)", () => {
@@ -615,13 +632,6 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
 
   it("si anuncia que envía un documento, no le recuerda lo que falta", () => {
     expect(procesar(recolectando(50, { solicitudCreada: true }), texto("Perdón la demora, aquí va la orden"), ctx()).respuestas).toEqual([]);
-  });
-
-  it("«en urgencias» (el servicio) no es una urgencia", () => {
-    const r = procesar(recolectando(3, { solicitudCreada: true }), texto("Me dieron la orden en urgencias la semana pasada"), ctx());
-    expect(r.respuestas).toEqual([]);
-    expect(r.acciones.some((a) => a.tipo === "alerta")).toBe(false);
-    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("es una emergencia"), ctx()).respuestas).toEqual([M.urgencia]);
   });
 
   it("no declara completa mientras quede un documento por leer, y avisa si uno salió ilegible", () => {
@@ -690,19 +700,14 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(procesar(final({ recordado: hace(60), ultimaEntrada: hace(60) }), texto("hola, cómo va mi cita"), ctx()).respuestas).toEqual([M.solicitudCompleta]);
   });
 
-  it("urgencias y cancelar siguen funcionando", () => {
-    expect(procesar(recolectando(1, { solicitudCreada: true }), texto("es urgente"), ctx()).respuestas).toEqual([M.urgencia]);
+  it("cancelar sigue funcionando", () => {
     const c = procesar(recolectando(1, { solicitudCreada: true }), texto("cancelar"), ctx());
     expect(c.estado).toEqual(ESTADO_INICIAL);
     expect(c.respuestas).toEqual([M.cancelada]);
     expect(c.acciones.map((a) => a.tipo)).toEqual(["alerta", "nuevaSolicitud"]);
   });
 
-  it("el mismo aviso (urgencia, audio) no se repite en media hora, pero la alerta sí se registra", () => {
-    const u1 = procesar(recolectando(1, { solicitudCreada: true }), texto("es urgente"), ctx());
-    const u2 = procesar(u1.estado, texto("urgente por favor"), ctx());
-    expect(u2.respuestas).toEqual([]);
-    expect(u2.acciones.some((a) => a.tipo === "alerta")).toBe(true);
+  it("el mismo aviso (audio) no se repite en media hora", () => {
     const a1 = procesar(recolectando(1, { solicitudCreada: true }), { tipo: "audio" }, ctx());
     expect(a1.respuestas).toEqual([M.audio]);
     expect(procesar(a1.estado, { tipo: "audio" }, ctx()).respuestas).toEqual([]);

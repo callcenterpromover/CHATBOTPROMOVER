@@ -33,11 +33,15 @@ const PALABRAS_VACIAS = new Set([
   // Respuestas cortas que no son un nombre de pila («Bueno», «Dale», «Entendido»).
   "bueno", "buena", "okey", "oki", "dale", "saludos", "bendiciones", "amen", "ola", "holi", "holis", "igualmente",
   "entendido", "entiendo", "exacto", "correcto", "cierto", "jaja", "jajaja", "mmm", "ah", "eh", "uy", "listos",
+  "tambien", "ademas", "siempre", "sufre", "padece", "estuvo", "fue", "va", "iba",
 ]);
 // Partículas que van dentro de un nombre («María de los Ángeles»), nunca al principio ni al final.
 const CONECTORES = new Set(["de", "del", "la", "las", "los", "san"]);
 const SALUDO_INICIAL = /^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?)[\s,.!¡]*)+/u;
-const MARCADOR_NOMBRE = /(?:me llamo|se llama|my name is|(?:esta|era) mal\W+(?:es|son)|para mi (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
+// El paciente es un familiar de quien escribe: «mi hijo es Luis…», «mi mamá se llama Rosa…», «para mi papá Pedro…».
+const MARCADOR_FAMILIAR =
+  /(?:para )?(?:mi|su) (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)\s*(?:es|se llama|:)?\s+(.+)/u;
+const MARCADOR_NOMBRE = /(?:me llamo|se llama|la cita de|my name is|(?:esta|era) mal\W+(?:es|son)|para mi (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
 
 const sinTildes = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "");
 const clave = (p: string) => sinTildes(p).toLowerCase();
@@ -104,20 +108,20 @@ function comoNombre(ps: string[]): string | null {
  *  - sin marcador: solo si la línea es únicamente un nombre (quitando saludo inicial y cédula).
  *  Ante la duda devuelve null: el equipo completa el nombre en el panel. */
 export function extraerNombre(texto: string): string | null {
-  const lineas = texto.normalize("NFC").split(/[\n;]+/).map((l) => l.trim()).filter(Boolean);
+  // Emojis y símbolos fuera: «Laura Prueba Gómez 😊» es un nombre.
+  const limpio = texto.normalize("NFC").replace(/[\p{Extended_Pictographic}\p{So}‍️]/gu, " ");
+  const lineas = limpio.split(/[\n;]+/).map((l) => l.trim()).filter(Boolean);
+  // «Soy Ana…, mi hijo es Luis…»: el nombre del familiar (el paciente) va primero.
+  for (const linea of lineas) {
+    const m = clave(linea).match(MARCADOR_FAMILIAR);
+    if (!m) continue;
+    const n = nombreTras(linea, m[1]);
+    if (n) return n;
+  }
   for (const linea of lineas) {
     const m = clave(linea).match(MARCADOR_NOMBRE);
     if (m) {
-      // Se toma el texto original (con tildes) en la misma posición que la coincidencia.
-      const resto = linea.slice(linea.length - m[1].length);
-      const ps: string[] = [];
-      for (const p of resto.split(/[\s,.!?¡¿]+/).filter(Boolean)) {
-        if (/\d/.test(p) || /^c\.?c\.?$/i.test(p)) break;
-        if (!PALABRA_NOMBRE.test(p) || PALABRAS_VACIAS.has(clave(p))) break;
-        ps.push(p);
-      }
-      while (ps.length && CONECTORES.has(clave(ps.at(-1)!))) ps.pop();
-      const n = comoNombre(ps);
+      const n = nombreTras(linea, m[1]);
       if (n) return n;
       continue;
     }
@@ -130,6 +134,19 @@ export function extraerNombre(texto: string): string | null {
     }
   }
   return null;
+}
+
+/** Las palabras de nombre que siguen a un marcador («me llamo …»), hasta la primera que no lo es.
+ *  `resto` es lo que capturó el marcador sobre el texto sin tildes: se toma el original en la misma posición. */
+function nombreTras(linea: string, resto: string): string | null {
+  const ps: string[] = [];
+  for (const p of linea.slice(linea.length - resto.length).split(/[\s,.!?¡¿]+/).filter(Boolean)) {
+    if (/\d/.test(p) || /^c\.?c\.?$/i.test(p)) break;
+    if (!PALABRA_NOMBRE.test(p) || PALABRAS_VACIAS.has(clave(p))) break;
+    ps.push(p);
+  }
+  while (ps.length && CONECTORES.has(clave(ps.at(-1)!))) ps.pop();
+  return comoNombre(ps);
 }
 
 /** ¿Es una sola palabra que puede ser un nombre de pila («Juan»)? */

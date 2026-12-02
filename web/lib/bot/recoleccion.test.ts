@@ -57,6 +57,10 @@ describe("datos escritos por el paciente", () => {
     ["C.C.1.000.000.072 Sr. Carlos Prueba Mesa", "Carlos Prueba Mesa"],
     ["Doña Rosa Prueba Vega", "Rosa Prueba Vega"],
     ["Mi nombre está mal, es Luis Alberto Prueba Mena", "Luis Alberto Prueba Mena"],
+    ["Soy Ana Prueba Lugo, mi hijo es Luis Prueba Lugo, TI 1100000131", "Luis Prueba Lugo"],
+    ["Mi mamá se llama Rosa Prueba Vega", "Rosa Prueba Vega"],
+    ["Laura Prueba Gómez 😊 cc 1000000132", "Laura Prueba Gómez"],
+    ["Mi hijo también necesita: Sara Prueba", "Sara Prueba"],
   ])("nombre en «%s»", (texto, esperado) => expect(extraerNombre(texto)).toBe(esperado));
 });
 
