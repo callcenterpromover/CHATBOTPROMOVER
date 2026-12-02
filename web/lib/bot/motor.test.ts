@@ -545,6 +545,48 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(enviados).toHaveLength(3);
   });
 
+  it("frases que siguen con otra cosa no cancelan; cambiar una cita asignada avisa al equipo", () => {
+    const sigue = procesar(recolectando(3, { solicitudCreada: true }), texto("No quiero continuar con la orden vieja, les mando la nueva"), ctx());
+    expect(sigue.respuestas).toEqual([]);
+    expect(sigue.estado.paso).toBe("RECOLECTANDO");
+    const cambio = procesar(recolectando(3, { solicitudCreada: true }), texto("Necesito cancelar la cita del martes y pedir otra"), ctx());
+    expect(cambio.respuestas).toEqual([M.cambioCita]);
+    expect(cambio.acciones.some((a) => a.tipo === "alerta" && a.codigo === "CAMBIO_CITA")).toBe(true);
+    expect(cambio.estado.paso).toBe("RECOLECTANDO");
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("no quiero continuar"), ctx()).respuestas).toEqual([M.cancelada]);
+  });
+
+  it("otro familiar no reemplaza los datos del paciente; «la cita es para mi hijo» sí", () => {
+    const base = ctx({ documento: "1000000091", nombre: "Pedro Prueba Mora" });
+    const otro = procesar(recolectando(3, { solicitudCreada: true }), texto("Disculpe, mi hija también necesita: Sara Prueba Mora TI 1100000092"), base);
+    expect(otro.acciones).toEqual([]);
+    expect(otro.respuestas).toEqual([M.otroPaciente]);
+    const mama = ctx({ documento: "1000000103" });
+    const hijo = procesar(recolectando(3, { solicitudCreada: true }), texto("La cita es para mi hijo Samuel Prueba Ortiz, TI 1100000104"), mama);
+    expect(hijo.acciones).toEqual([{ tipo: "actualizar", campos: { documento: "1100000104", nombre: "Samuel Prueba Ortiz" } }]);
+  });
+
+  it("«no es urgente» no es una urgencia", () => {
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("no es urgente, pero necesito la cita"), ctx()).respuestas).toEqual([]);
+    expect(procesar(ESTADO_INICIAL, texto("Hola, no es urgente"), ctx()).respuestas).toEqual([M.saludo]);
+  });
+
+  it("el nombre de pila se conserva entre mensajes («Juan», cédula, «Prueba Gómez»; «Mi nombre es María»)", () => {
+    const r1 = procesar(recolectando(1, { solicitudCreada: true }), texto("Juan"), ctx());
+    const r2 = procesar(r1.estado, texto("1000000090"), ctx());
+    const r3 = procesar(r2.estado, texto("Prueba Gómez"), ctx({ documento: "1000000090" }));
+    expect(r3.acciones).toEqual([{ tipo: "actualizar", campos: { nombre: "Juan Prueba Gómez" } }]);
+    const m1 = procesar(recolectando(1, { solicitudCreada: true }), texto("Mi nombre es María"), ctx());
+    const m2 = procesar(m1.estado, texto("Gómez Prueba"), ctx());
+    expect(m2.acciones).toEqual([{ tipo: "actualizar", campos: { nombre: "María Gómez Prueba" } }]);
+    const b1 = procesar(recolectando(1, { solicitudCreada: true }), texto("Bueno"), ctx());
+    expect(b1.estado.datos.nombreParcial).toBeUndefined();
+  });
+
+  it("si anuncia que envía un documento, no le recuerda lo que falta", () => {
+    expect(procesar(recolectando(50, { solicitudCreada: true }), texto("Perdón la demora, aquí va la orden"), ctx()).respuestas).toEqual([]);
+  });
+
   it("«en urgencias» (el servicio) no es una urgencia", () => {
     const r = procesar(recolectando(3, { solicitudCreada: true }), texto("Me dieron la orden en urgencias la semana pasada"), ctx());
     expect(r.respuestas).toEqual([]);

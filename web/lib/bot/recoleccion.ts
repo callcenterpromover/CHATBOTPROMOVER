@@ -30,11 +30,14 @@ const PALABRAS_VACIAS = new Set([
   "pasaporte", "passport", "extranjeria", "tarjeta", "identidad", "registro", "civil", "rc", "ce", "pa", "id",
   "perdon", "disculpa", "disculpe", "equivoque", "corrijo", "correccion", "corregir", "ahora", "otra", "otro",
   "my", "name", "is", "i", "need", "appointment", "hello", "hi", "the", "for", "please", "thanks",
+  // Respuestas cortas que no son un nombre de pila («Bueno», «Dale», «Entendido»).
+  "bueno", "buena", "okey", "oki", "dale", "saludos", "bendiciones", "amen", "ola", "holi", "holis", "igualmente",
+  "entendido", "entiendo", "exacto", "correcto", "cierto", "jaja", "jajaja", "mmm", "ah", "eh", "uy", "listos",
 ]);
 // Partículas que van dentro de un nombre («María de los Ángeles»), nunca al principio ni al final.
 const CONECTORES = new Set(["de", "del", "la", "las", "los", "san"]);
 const SALUDO_INICIAL = /^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?)[\s,.!¡]*)+/u;
-const MARCADOR_NOMBRE = /(?:me llamo|se llama|my name is|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
+const MARCADOR_NOMBRE = /(?:me llamo|se llama|my name is|para mi (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
 
 const sinTildes = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "");
 const clave = (p: string) => sinTildes(p).toLowerCase();
@@ -130,6 +133,17 @@ export function extraerNombre(texto: string): string | null {
 }
 
 /** ¿Es una sola palabra que puede ser un nombre de pila («Juan»)? */
+/** Nombre de pila suelto: «Juan», «Hola soy Laura», «Mi nombre es María». Sirve para unirlo a los
+ *  apellidos que el paciente escriba después. */
+export function extraerNombreDePila(texto: string): string | null {
+  const t = texto.normalize("NFC").trim();
+  if (esPalabraDeNombre(t)) return capitalizar(t);
+  const m = clave(t).match(MARCADOR_NOMBRE);
+  if (!m) return null;
+  const ps = t.slice(t.length - m[1].length).split(/[\s,.!?¡¿]+/).filter(Boolean);
+  return ps.length === 1 && esPalabraDeNombre(ps[0]) ? capitalizar(ps[0]) : null;
+}
+
 export function esPalabraDeNombre(texto: string): boolean {
   return PALABRA_NOMBRE.test(texto) && texto.length >= 2 && !PALABRAS_VACIAS.has(clave(texto)) && !CONECTORES.has(clave(texto));
 }

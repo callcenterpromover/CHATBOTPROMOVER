@@ -8,7 +8,7 @@
 import { franjasPara, opcionesPaciente, serviciosPara, type Catalogo, type ServicioCita } from "../horarios";
 import { claseServicio, diasDesde, DIAS_MAX_INASISTENCIA, interpretarUltimaAsistencia, requiereHistoria, requiereOps } from "./flujo";
 import { M } from "./mensajes";
-import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, esPalabraDeNombre, extraerDocumentos, extraerNombre, hayIlegibles, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
+import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, extraerDocumentos, extraerNombre, extraerNombreDePila, hayIlegibles, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
 
 export type Canal = "whatsapp";
 
@@ -60,6 +60,8 @@ export type Datos = {
   recordatorios?: number; // flujo corto: cuántas veces se le dijo lo que falta (tope MAX_RECORDATORIOS)
   nombreParcial?: string; // una sola palabra de nombre («Juan»): se une al apellido del mensaje siguiente
   avisoDocumentoExtra?: string; // último aviso por un documento enviado con la solicitud ya completa
+  avisoCambioCita?: string; // último aviso por «cancelar/cambiar la cita del martes» (cita ya asignada)
+  otroPaciente?: string; // último aviso de «primero terminamos esta solicitud» (otro familiar)
   avisoSinDocumento?: string; // última orientación por «no tengo la orden/historia/plan» (no se repite en 30 min)
   avisoPersona?: string; // última respuesta a «quiero hablar con un asesor» (no se repite en 30 min)
   // Lo que el paciente mandó en el primer mensaje, antes de leer el aviso de tratamiento de datos.
@@ -140,17 +142,39 @@ const PIDE_PERSONA = /\b(asesor|asesora|humano|agente|operador|operadora|hablar 
 const MAX_RECORDATORIOS = 3;
 /** Primera palabra sin tildes ni mayúsculas, para comparar nombres. */
 const clave1 = (nombre: string) => normalizar(nombre).split(" ")[0];
-const CORRIGE = /\bsino\b|\bno es \d|\b(perdon|disculpa|disculpe|me equivoque|equivocad[oa]|corrijo|correccion|corregir|corrige|error|la correcta|el correcto|en realidad|no es ese|esta mal|era mal)\b/;
+// El paciente corrige un dato: palabras claras de corrección, o «perdón/error» junto al dato que corrige.
+// «Disculpe, mi hija también necesita…» no es una corrección.
+const CORRIGE = /\bsino\b|\bno es \d|\b(me equivoque|equivocad[oa]|corrijo|correccion|corregir|corrige|la correcta|el correcto|no es ese|esta mal|era mal)\b/;
+const CORRIGE_SUAVE = /\b(perdon|disculp\w*|error|en realidad)\b/;
+const MENCIONA_DATO = /\b(cedula|documento|numero|nombre|apellidos?|ti|tarjeta)\b/;
+const esCorreccion = (t: string) => CORRIGE.test(t) || (CORRIGE_SUAVE.test(t) && MENCIONA_DATO.test(t));
+// La cita es para otra persona distinta de quien escribe: sus datos reemplazan los que ya estaban
+// (la mamá escribió primero su propia cédula).
+const PARA_PACIENTE =
+  /\b(la cita es para|el paciente es|la paciente es|para mi (hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe))\b/;
+// Pide para una persona más («mi hija también necesita»): se registra aparte, con NUEVA.
+const OTRO_PACIENTE = /\b(tambien|ademas)\b.*\b(necesita|cita|para)\b|\botra (cita|solicitud) para\b|\botro paciente\b/;
+// Anuncia que va a enviar algo («aquí va la orden»): no se le recuerda lo que falta en ese momento.
+const ANUNCIA_ENVIO =
+  /\b(aqui va|ahi va|aqui van|ahi van|te envio|les envio|le envio|te mando|les mando|le mando|adjunto|ya (la|lo|las|los) (mando|envio)|enseguida (la|lo|las|los) (mando|envio))\b/;
+// Cancelar o cambiar una cita ya asignada: no es desistir de esta solicitud; lo atiende el equipo.
+const CAMBIO_CITA =
+  /\b(cancelar|cancelo|cambiar|mover|reprogramar|aplazar)( la| mi)? cita (del|de el|para el|que tengo|asignada|programada)\b|\breprogram\w*\b/;
 
 /** Urgencia de verdad: «es urgente», «una emergencia». «Me dieron la orden en urgencias» (el servicio) no cuenta. */
 export function esUrgencia(t: string): boolean {
-  return /\b(urgente|urgentes|urgentemente|urgencia|emergencia)\b/.test(t);
+  // «No es urgente», «nada urgente», «sin urgencia» no cuentan.
+  const sinNegadas = t.replace(/\b(no es|no son|nada|sin|no tan|no muy|no hay)( una| tan| muy)? (urgente|urgentes|urgencia|emergencia)\b/g, " ");
+  return /\b(urgente|urgentes|urgentemente|urgencia|emergencia)\b/.test(sinNegadas);
 }
 
 // Desistir: la palabra sola o una frase clara («ya no quiero la cita», «desisto de la cita», «cancelen
 // la solicitud»). «Ya no me duele tanto» no cuenta.
-const CANCELAR =
-  /^(cancelar|cancela|cancelo|cancelen|ya no|desisto|no quiero continuar)$|\bdesisto\b|\b(cancelar|cancela|cancelo|cancelen|anular|anulen)( la| mi)? (cita|solicitud)\b|\bya no (quiero|necesito|requiero|voy a necesitar)( la| una| mi)? (cita|solicitud|terapia|terapias)\b|\bno (quiero|necesito) (continuar|seguir)\b/;
+const CANCELAR_FRASE =
+  /^(cancelar|cancela|cancelo|cancelen|ya no|desisto|no quiero continuar)$|\bdesisto\b|\b(cancelar|cancela|cancelo|cancelen|anular|anulen)( la| mi)? (cita|solicitud)\b|\bya no (quiero|necesito|requiero|voy a necesitar)( la| una| mi)? (cita|solicitud|terapia|terapias)\b|\bno (quiero|necesito) (continuar|seguir)( con (la|el|mi) (solicitud|proceso|cita|tramite))?$/;
+// Si la frase sigue con otra cosa («…y pedir otra», «…les mando la nueva») no es desistir.
+const SIGUE = /\b(y pedir|pedir otra|otra cita|les mando|les envio|te mando|te envio|la nueva|el nuevo|nueva orden)\b/;
+const CANCELAR = { test: (t: string) => CANCELAR_FRASE.test(t) && !SIGUE.test(t) && !CAMBIO_CITA.test(t) };
 // Respuesta negativa al aviso de tratamiento de datos (antes de que exista la solicitud).
 const RECHAZO = /^(no|n|no acepto|no autorizo|no gracias|no quiero|no estoy de acuerdo)$/;
 const ALERTA_DESISTE: Accion = { tipo: "alerta", codigo: "PACIENTE_DESISTE", detalle: "El paciente escribió que no desea continuar. Confirmar y cerrar la solicitud con el motivo «El paciente desistió»." };
@@ -356,7 +380,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   // hora del saludo), se le responde una sola vez con lo que falta.
   // Cada mensaje enviado cuenta para el límite mensual: el mismo aviso no se repite en media hora.
   const avisar = (
-    clave: "avisoUrgencia" | "avisoFormato" | "avisoPersona" | "avisoSinDocumento" | "avisoDocumentoExtra",
+    clave: "avisoUrgencia" | "avisoFormato" | "avisoPersona" | "avisoSinDocumento" | "avisoDocumentoExtra" | "avisoCambioCita" | "otroPaciente",
     texto: string,
   ): boolean => {
     if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return false;
@@ -372,6 +396,13 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
 
   // Desiste con la solicitud ya creada: se avisa al equipo (que la cierra) y la conversación vuelve al
   // principio; si escribe de nuevo recibe el saludo y empieza otra solicitud.
+  // Habla de cancelar o cambiar una cita ya asignada: se avisa al equipo, la solicitud sigue igual.
+  const cambioCita = (): Resultado => {
+    if (avisar("avisoCambioCita", M.cambioCita)) {
+      acciones.push({ tipo: "alerta", codigo: "CAMBIO_CITA", detalle: "El paciente quiere cancelar o cambiar una cita ya asignada. Contactarlo por WhatsApp." });
+    }
+    return fin();
+  };
   const desistir = (): Resultado => {
     acciones.push(ALERTA_DESISTE, { tipo: "nuevaSolicitud" });
     respuestas.push(M.cancelada);
@@ -402,6 +433,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       avisar("avisoPersona", M.persona);
       return fin();
     }
+    if (CAMBIO_CITA.test(t)) return cambioCita();
     if (CANCELAR.test(t)) return desistir();
     if (t === "nueva" || t === "nueva solicitud") {
       acciones.push({ tipo: "nuevaSolicitud" });
@@ -419,7 +451,8 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
 
   if (paso === "RECOLECTANDO") {
     const texto = entrada.tipo === "texto" ? entrada.texto : null;
-    const responder = tocaResponder(texto);
+    // «Aquí va la orden»: el documento viene en camino, no se le recuerda lo que falta.
+    const responder = tocaResponder(texto) && !(texto !== null && ANUNCIA_ENVIO.test(normalizar(texto)));
     datos.ultimaEntrada = ctx.ahora;
     // Continuar la conversación después del saludo es la aceptación (texto PRELIMINAR).
     const yaCreada = datos.solicitudCreada === true;
@@ -454,6 +487,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
         acciones.push(ALERTA_PERSONA);
         avisar("avisoPersona", M.persona);
       }
+      if (CAMBIO_CITA.test(t)) return cambioCita();
       if (CANCELAR.test(t)) return desistir();
       // «NUEVA» a mitad de una solicitud: se explica en vez de ignorarlo (la actual sigue abierta).
       if (yaCreada && (t === "nueva" || t === "nueva solicitud")) {
@@ -466,7 +500,13 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
         if (guia) avisar("avisoSinDocumento", guia);
       }
       // Un dato ya guardado solo se reemplaza si el paciente dice que lo corrige («perdón, la cédula es…»).
-      const corrige = CORRIGE.test(t);
+      // Pide para otra persona más con datos ya dados: no se mezclan; se registra aparte con NUEVA.
+      if ((sol.documento || sol.nombre) && OTRO_PACIENTE.test(t)) {
+        avisar("otroPaciente", M.otroPaciente);
+        return fin();
+      }
+      // «La cita es para mi hijo…» también reemplaza lo que ya estaba (la mamá dio primero su cédula).
+      const corrige = esCorreccion(t) || PARA_PACIENTE.test(t);
       let docs = sol.documento && !corrige ? [] : extraerDocumentos(entrada.texto);
       // «No es 1000000070 sino 1000000071»: el número que ya estaba es el que se corrige.
       if (corrige && sol.documento) docs = docs.filter((d) => d !== sol.documento);
@@ -474,12 +514,14 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       const doc = docs.length === 1 ? docs[0] : null;
       let leido = sol.nombre && !corrige ? null : extraerNombre(entrada.texto);
       // Nombre partido en dos mensajes («Juan» y luego «Prueba Gómez»): se unen.
+      // El nombre de pila se conserva aunque en medio llegue otro mensaje (la cédula, una foto).
       const parcial = datos.nombreParcial;
-      delete datos.nombreParcial;
-      if (!sol.nombre && parcial && (!leido || (leido.split(" ").length <= 2 && clave1(leido) !== clave1(parcial)))) {
-        leido = extraerNombre(`${parcial} ${entrada.texto.trim()}`) ?? leido;
+      if (!sol.nombre && parcial && leido && leido.split(" ").length <= 2 && clave1(leido) !== clave1(parcial)) {
+        leido = extraerNombre(`${parcial} ${leido}`) ?? leido;
       }
-      if (!sol.nombre && !leido && esPalabraDeNombre(entrada.texto.trim())) datos.nombreParcial = entrada.texto.trim();
+      if (leido) delete datos.nombreParcial;
+      const pila = !sol.nombre && !leido ? extraerNombreDePila(entrada.texto) : null;
+      if (pila) datos.nombreParcial = pila;
       const nombre = leido && leido !== sol.nombre ? leido : null;
       if (corrige && ((doc && sol.documento) || (nombre && sol.nombre))) respuestas.push(M.datoCorregido);
       if (doc || nombre) act({ ...(doc ? { documento: doc } : {}), ...(nombre ? { nombre } : {}) });

@@ -160,7 +160,11 @@ export const M = {
     "Por este chat la cita no queda confirmada.",
   documentoExtra:
     "Recibimos el documento y lo agregamos a tu solicitud. Si es para una cita distinta (otra orden), escribe *NUEVA*.",
-  datoCorregido:"Listo, actualizamos el dato.",
+  cambioCita:
+    "Para cancelar o cambiar una cita que ya tienes asignada, le avisamos al equipo y te contactarán por aquí.",
+  otroPaciente:
+    "Primero terminamos la solicitud actual. Cuando esté completa, escribe *NUEVA* y nos envías los datos y documentos de la otra persona.",
+  datoCorregido: "Listo, actualizamos el dato.",
   documentoAmbiguo:
     "Vemos más de un número de documento. ¿Cuál es el del paciente (quien va a la cita)? Escríbelo solo, sin puntos.",
 
