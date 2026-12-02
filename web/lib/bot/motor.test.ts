@@ -566,6 +566,36 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(hijo.acciones).toEqual([{ tipo: "actualizar", campos: { documento: "1100000104", nombre: "Samuel Prueba Ortiz" } }]);
   });
 
+  it("«además…» o «¿también…?» sin mencionar a otra persona no es otro paciente", () => {
+    const base = ctx({ documento: "1000000110", nombre: "Olga Prueba Niño" });
+    expect(procesar(recolectando(2, { solicitudCreada: true }), texto("Además, la cita es para fisioterapia"), base).respuestas).toEqual([]);
+    expect(procesar(recolectando(2, { solicitudCreada: true }), texto("¿También necesitan la historia para la cita?"), base).respuestas).toEqual([]);
+    expect(procesar(recolectando(2, { solicitudCreada: true }), texto("Mi esposo también necesita cita"), base).respuestas).toEqual([M.otroPaciente]);
+    expect(procesar(recolectando(2, { solicitudCreada: true }), texto("También necesita cita mi esposo"), base).respuestas).toEqual([M.otroPaciente]);
+  });
+
+  it("cambio de cita en el primer mensaje: responde y la alerta sale al continuar", () => {
+    for (const primero of ["Buenas tardes, necesito cancelar mi cita del martes", "Cancelar"]) {
+      const r1 = procesar(ESTADO_INICIAL, texto(primero), ctx());
+      expect(r1.respuestas).toEqual([M.saludo, M.cambioCita]);
+      const r2 = procesar(r1.estado, texto("Soy Marta Prueba Gil, cc 1000000116"), ctx());
+      expect(r2.acciones.some((a) => a.tipo === "alerta" && a.codigo === "CAMBIO_CITA")).toBe(true);
+    }
+  });
+
+  it("con la solicitud completa: corregir actualiza y avisa; «nueva solicitud para mi hijo…» guarda sus datos", () => {
+    const final: Estado = { paso: "FINAL", datos: { inicio: AHORA, solicitudCreada: true, completa: true, recordado: AHORA, ultimaEntrada: AHORA } };
+    const c = procesar(final, texto("Perdón, la cédula correcta es 1000000118"), ctx({ documento: "1000000117", nombre: "Nubia Prueba Rey" }));
+    expect(c.respuestas).toEqual([M.datoCorregido]);
+    expect(c.acciones).toContainEqual({ tipo: "actualizar", campos: { documento: "1000000118" } });
+    expect(c.acciones.some((a) => a.tipo === "alerta" && a.codigo === "DATO_CORREGIDO")).toBe(true);
+    const n = procesar(final, texto("Nueva solicitud por favor, para mi hijo Mateo Prueba Soto TI 1100000115"), ctx());
+    expect(n.respuestas).toEqual([M.saludo]);
+    expect(n.estado.datos.pendiente).toEqual({ documento: "1100000115", nombre: "Mateo Prueba Soto" });
+    const sigue = procesar(n.estado, media("m1"), ctx());
+    expect(sigue.acciones).toContainEqual({ tipo: "actualizar", campos: { documento: "1100000115", nombre: "Mateo Prueba Soto" } });
+  });
+
   it("«no es urgente» no es una urgencia", () => {
     expect(procesar(recolectando(3, { solicitudCreada: true }), texto("no es urgente, pero necesito la cita"), ctx()).respuestas).toEqual([]);
     expect(procesar(ESTADO_INICIAL, texto("Hola, no es urgente"), ctx()).respuestas).toEqual([M.saludo]);

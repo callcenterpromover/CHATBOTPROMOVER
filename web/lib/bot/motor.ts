@@ -66,7 +66,7 @@ export type Datos = {
   avisoPersona?: string; // última respuesta a «quiero hablar con un asesor» (no se repite en 30 min)
   // Lo que el paciente mandó en el primer mensaje, antes de leer el aviso de tratamiento de datos.
   // Se aplica a la solicitud solo si continúa la conversación (la aceptación); si no, no se usa.
-  pendiente?: { documento?: string; nombre?: string; medios?: string[]; pidioPersona?: boolean };
+  pendiente?: { documento?: string; nombre?: string; medios?: string[]; pidioPersona?: boolean; cambioCita?: boolean };
 };
 
 const OPCION_ESPECIALISTAS = 0;
@@ -153,7 +153,10 @@ const esCorreccion = (t: string) => CORRIGE.test(t) || (CORRIGE_SUAVE.test(t) &&
 const PARA_PACIENTE =
   /\b(la cita es para|el paciente es|la paciente es|para mi (hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe))\b/;
 // Pide para una persona más («mi hija también necesita»): se registra aparte, con NUEVA.
-const OTRO_PACIENTE = /\b(tambien|ademas)\b.*\b(necesita|cita|para)\b|\botra (cita|solicitud) para\b|\botro paciente\b/;
+const OTRO_PACIENTE =
+  /\b(tambien|ademas)\b.*\b(mi|su) (hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe|familiar)\b|\b(mi|su) (hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)\b.*\b(tambien|ademas)\b|\botra (cita|solicitud) para\b|\botro paciente\b|\botra persona\b/;
+// Pide una solicitud nueva: «NUEVA», «nueva solicitud por favor…», «otra solicitud».
+const ES_NUEVA = /^nueva\b|\bnueva solicitud\b|\botra solicitud\b/;
 // Anuncia que va a enviar algo («aquí va la orden»): no se le recuerda lo que falta en ese momento.
 const ANUNCIA_ENVIO =
   /\b(aqui va|ahi va|aqui van|ahi van|te envio|les envio|le envio|te mando|les mando|le mando|adjunto|ya (la|lo|las|los) (mando|envio)|enseguida (la|lo|las|los) (mando|envio))\b/;
@@ -178,6 +181,7 @@ const CANCELAR = { test: (t: string) => CANCELAR_FRASE.test(t) && !SIGUE.test(t)
 // Respuesta negativa al aviso de tratamiento de datos (antes de que exista la solicitud).
 const RECHAZO = /^(no|n|no acepto|no autorizo|no gracias|no quiero|no estoy de acuerdo)$/;
 const ALERTA_DESISTE: Accion = { tipo: "alerta", codigo: "PACIENTE_DESISTE", detalle: "El paciente escribió que no desea continuar. Confirmar y cerrar la solicitud con el motivo «El paciente desistió»." };
+const ALERTA_CAMBIO_CITA: Accion = { tipo: "alerta", codigo: "CAMBIO_CITA", detalle: "El paciente quiere cancelar o cambiar una cita ya asignada. Contactarlo por WhatsApp." };
 const ALERTA_PERSONA: Accion = { tipo: "alerta", codigo: "SOLICITA_PERSONA", detalle: "El paciente pidió hablar con una persona. Contactarlo por WhatsApp." };
 
 export const esSi =(t: string) => SI.test(normalizar(t));
@@ -363,6 +367,12 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
         datos.avisoPersona = ctx.ahora;
         pendiente.pidioPersona = true;
       }
+      // Paciente con cita ya asignada que escribe para cancelarla o cambiarla: la alerta sale cuando continúa.
+      if (CAMBIO_CITA.test(t) || CANCELAR.test(t)) {
+        respuestas.push(M.cambioCita);
+        datos.avisoCambioCita = ctx.ahora;
+        pendiente.cambioCita = true;
+      }
       const docs = extraerDocumentos(entrada.texto);
       const nombre = extraerNombre(entrada.texto);
       if (docs.length === 1) pendiente.documento = docs[0];
@@ -398,9 +408,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   // principio; si escribe de nuevo recibe el saludo y empieza otra solicitud.
   // Habla de cancelar o cambiar una cita ya asignada: se avisa al equipo, la solicitud sigue igual.
   const cambioCita = (): Resultado => {
-    if (avisar("avisoCambioCita", M.cambioCita)) {
-      acciones.push({ tipo: "alerta", codigo: "CAMBIO_CITA", detalle: "El paciente quiere cancelar o cambiar una cita ya asignada. Contactarlo por WhatsApp." });
-    }
+    if (avisar("avisoCambioCita", M.cambioCita)) acciones.push(ALERTA_CAMBIO_CITA);
     return fin();
   };
   const desistir = (): Resultado => {
@@ -435,12 +443,34 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     }
     if (CAMBIO_CITA.test(t)) return cambioCita();
     if (CANCELAR.test(t)) return desistir();
-    if (t === "nueva" || t === "nueva solicitud") {
+    if (ES_NUEVA.test(t)) {
       acciones.push({ tipo: "nuevaSolicitud" });
       datos = { inicio: ctx.ahora, canal: datos.canal };
+      // «Nueva solicitud para mi hijo Mateo… TI …»: los datos se guardan al continuar, como en el primer mensaje.
+      const docs = extraerDocumentos(texto!);
+      const nombre = extraerNombre(texto!);
+      const pendiente: NonNullable<Datos["pendiente"]> = {};
+      if (docs.length === 1) pendiente.documento = docs[0];
+      if (nombre) pendiente.nombre = nombre;
+      if (Object.keys(pendiente).length) datos.pendiente = pendiente;
       paso = "RECOLECTANDO";
       respuestas.push(M.saludo);
       return fin();
+    }
+    // Corrige la cédula o el nombre con la solicitud ya completa: se actualiza y se avisa al equipo.
+    if (esCorreccion(t) || PARA_PACIENTE.test(t)) {
+      const docs = extraerDocumentos(texto!).filter((d) => d !== sol.documento);
+      const leido = extraerNombre(texto!);
+      const campos: CamposSolicitud = {};
+      if (docs.length === 1) campos.documento = docs[0];
+      if (leido && leido !== sol.nombre) campos.nombre = leido;
+      if (docs.length > 1) respuestas.push(M.documentoAmbiguo);
+      else if (Object.keys(campos).length) {
+        act(campos);
+        respuestas.push(M.datoCorregido);
+        acciones.push({ tipo: "alerta", codigo: "DATO_CORREGIDO", detalle: "El paciente corrigió la cédula o el nombre con la solicitud ya completa. Verificar los datos." });
+      }
+      if (respuestas.length) return fin();
     }
     if (responder) {
       datos.recordado = ctx.ahora;
@@ -471,6 +501,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       if (p?.documento || p?.nombre) act({ ...(p.documento ? { documento: p.documento } : {}), ...(p.nombre ? { nombre: p.nombre } : {}) });
       for (const mediaId of p?.medios ?? []) acciones.push({ tipo: "encolar", mediaId, tipoDocumento: "DESCONOCIDO" });
       if (p?.pidioPersona) acciones.push(ALERTA_PERSONA);
+      if (p?.cambioCita) acciones.push(ALERTA_CAMBIO_CITA);
     }
     if (entrada.tipo === "media") {
       acciones.push({ tipo: "encolar", mediaId: entrada.mediaId, tipoDocumento: "DESCONOCIDO" });
@@ -490,7 +521,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       if (CAMBIO_CITA.test(t)) return cambioCita();
       if (CANCELAR.test(t)) return desistir();
       // «NUEVA» a mitad de una solicitud: se explica en vez de ignorarlo (la actual sigue abierta).
-      if (yaCreada && (t === "nueva" || t === "nueva solicitud")) {
+      if (yaCreada && ES_NUEVA.test(t)) {
         respuestas.push(M.nuevaEnCurso);
         return fin();
       }

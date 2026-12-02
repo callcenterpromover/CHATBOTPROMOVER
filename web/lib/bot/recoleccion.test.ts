@@ -56,6 +56,7 @@ describe("datos escritos por el paciente", () => {
     ["Perdón, me equivoqué, la cédula es 1000000051", null],
     ["C.C.1.000.000.072 Sr. Carlos Prueba Mesa", "Carlos Prueba Mesa"],
     ["Doña Rosa Prueba Vega", "Rosa Prueba Vega"],
+    ["Mi nombre está mal, es Luis Alberto Prueba Mena", "Luis Alberto Prueba Mena"],
   ])("nombre en «%s»", (texto, esperado) => expect(extraerNombre(texto)).toBe(esperado));
 });
 
