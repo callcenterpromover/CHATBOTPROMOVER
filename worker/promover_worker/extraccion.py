@@ -145,10 +145,19 @@ def _especialidad_indicada(t: str) -> str | None:
     con un verbo de remisión. Si hay más de una distinta, no se elige ninguna."""
     if m := re.search(_SECCION_ANALISIS, t):
         seccion = t[m.start():]
-        halladas = {cat for cat, patron in _ESPECIALIDADES_HISTORIA if re.search(patron, seccion)}
-        if len(halladas) == 1:
-            return halladas.pop()
-        if len(halladas) > 1:
+        posiciones = {}
+        for cat, patron in _ESPECIALIDADES_HISTORIA:
+            if hallada := re.search(patron, seccion):
+                posiciones[cat] = hallada.start()
+        if len(posiciones) == 1:
+            return next(iter(posiciones))
+        if len(posiciones) > 1:
+            # «Se indica valoración por fisioterapia y posterior remisión a fisiatría»: manda la
+            # primera; las demás quedan para después. Si no hay ese orden explícito, no se elige.
+            orden = sorted(posiciones, key=posiciones.get)
+            despues = r"(?:POSTERIOR\w*|LUEGO|DESPUES|SEGUN EVOLUCION|DE SER NECESARIO|SI ES NECESARIO)"
+            if all(re.search(rf"{despues}[^\n]{{0,40}}$", seccion[:posiciones[c]]) for c in orden[1:]):
+                return orden[0]
             return None
     halladas = {
         categoria
@@ -190,7 +199,9 @@ def extraer(texto: str) -> Extraccion:
         r"|DOCUMENTO|NUMERO DOCUMENTO)[^\d\n]{0,25}(\d[\d. ]{4,13}\d)", t
     ):
         previo = t[max(0, m.start() - 60):m.start()]
-        if re.search(r"PROFESIONAL|REMISOR|MEDICO|REGISTRO|FIRMADO|NIT", previo.splitlines()[-1] if previo else ""):
+        # «Registro médico» es del profesional; «Registro civil» es un tipo de documento del paciente.
+        if re.search(r"PROFESIONAL|REMISOR|MEDICO|REGISTRO (?:MEDICO|PROFESIONAL)|\bRM\b|FIRMADO|NIT",
+                     previo.splitlines()[-1] if previo else ""):
             continue
         digitos = re.sub(r"\D", "", m[1])
         if 6 <= len(digitos) <= 11:
@@ -201,8 +212,12 @@ def extraer(texto: str) -> Extraccion:
         r"(?:NOMBRE DEL PACIENTE|NOMBRE PACIENTE|PACIENTE|NOMBRES? Y APELLIDOS|NOMBRE COMPLETO|NOMBRES?)"
         r"\s*[:\-]\s*([A-ZÑ ]{5,60})", t
     ):
+        # «NOMBRE: <prestador>, HABILITACION: 7600…» es el nombre de la IPS, no del paciente.
+        if re.match(r"\s*,?\s*(?:\w*ACION|NIT|CODIGO)\b", t[m.end():m.end() + 25]):
+            continue
         nombre = re.sub(
-            r"\s+(?:C ?C|T ?I|DOCUMENTO|[IL1]DENTIFICA\w*|EDAD|EPS|FECHA|SEXO|TIPO|TELEFONO|NIT)\b.*$", "", m[1]
+            r"\s+(?:C ?C|T ?I|DOCUMENTO|[IL1]DENTIFICA\w*|EDAD|EPS|FECHA|SEXO|TIPO|TELEFONO|NIT|CONTRATO|REGIMEN|AFILIA\w*)\b.*$",
+            "", m[1]
         ).strip()
         # Letras sueltas al final: restos de «C.C.» o «T.I.» cortados por el OCR («LAURA PRUEBA VEINTE C»).
         nombre = re.sub(r"(?:\s+[A-Z])+$", "", nombre)
@@ -216,18 +231,32 @@ def extraer(texto: str) -> Extraccion:
         r.campos.append(Campo("EPS", "SALUD_TOTAL", "ALTA"))
     elif re.search(r"SERVICIO OCCIDENTAL DE SALUD|\bS\.? ?O\.? ?S\b|SOS[- ]PGP|EPS ?0?18\b", t):
         r.campos.append(Campo("EPS", "SOS", "ALTA"))
+    # Sin el nombre de la EPS, el formato la delata (criterio del equipo al calibrar, 2026-12):
+    # los direccionamientos y las historias de Virrey Solís son de Salud Total; Comfandi atiende a SOS.
+    elif re.search(r"VIRREY SOL|SERVICIOS DIRECCIONADOS|DIRECCIONAMIENTO CONSULTAS PARAMEDICAS", t):
+        r.campos.append(Campo("EPS", "SALUD_TOTAL", "MEDIA"))
+    elif re.search(r"COMFANDI", t):
+        r.campos.append(Campo("EPS", "SOS", "MEDIA"))
 
     # Servicio: la línea del procedimiento (con o sin código CUPS delante). Se saltan el título
     # del formato y el nombre del prestador («PROMOVER SAS MD TERAPIAS CALI»).
     # Solo en órdenes, autorizaciones y planes: en la historia esa línea suele ser el motivo de
     # consulta («Consulta: dolor lumbar…»), que es texto clínico y no se guarda.
     for m in [] if r.tipo_documento not in ("ORDEN", "AUTORIZACION", "PLAN") else re.finditer(
-        r"(?:\b\d{6}\b[^\n\w]{0,3})?((?:CONSULTAS PARAMEDICAS ?- ?)?(?:CONSULTA|TERAPIA|VALORACION|INGRESO)"
-        r"[^\n]{6,100})", t
+        r"(?:\b\d{6}\b[^\n\w]{0,3})?((?:CONSULTAS PARAMEDICAS ?- ?)?\b(?:CONSULTA|TERAPIA|VALORACION|INGRESO)"
+        r"[^\n]{6,100})(?=(?:\n([^\n]{0,60}))?)", t
     ):
         servicio = m[1].strip(" .-")
         if re.match(r"CONSULTA\s*:", servicio):
             continue  # «Consulta: …» es el motivo de consulta, no el servicio
+        # La línea se cortó («CONSULTA DE PRIMERA VEZ POR» / «- FONOAUDIOLOGIA»): se une con la siguiente.
+        if re.search(r"\b(?:POR|DE|DEL|EN|Y)$", servicio) and m[2]:
+            servicio = f"{servicio} {m[2].strip(' .-—|')}".strip()
+        # Lo que sigue a la cantidad no es el servicio («TERAPIA FISICA INTEGRAL 10 SE ENVIA NUEVAMENTE…»).
+        servicio = re.sub(r"\s+\d{1,3}\s+(?!SESION).*$", "", servicio).strip(" .-")
+        # Basura del OCR («TERAPIA .. _ 17 - CE E»): se exigen al menos dos palabras reales.
+        if len(re.findall(r"[A-Z]{4,}", servicio)) < 2 or servicio == "CONSULTAS PARAMEDICAS":
+            continue  # el título del formato tampoco es el servicio
         if not re.search(r"POR UTILI|ORDEN DE|\bNIT\b|CODIGO|PROMOVER|TERAPIAS CALI|CONSULTA EXTERNA", servicio):
             r.campos.append(Campo("SERVICIO", servicio, "MEDIA"))
             break

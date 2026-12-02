@@ -255,7 +255,9 @@ def evaluar(
         cambios["plan_estado"] = "RECIBIDO"
     # El direccionamiento de Salud Total se maneja como orden (decisión de PROMOVER, calibración
     # 2026-11), pero trae el campo «N.º ORDEN DE DIRECCIONAMIENTO» que dice si ya se usó (RB-062).
-    if tipo == "AUTORIZACION" or ex.direccionamiento_con_valor is not None:
+    # Solo en el direccionamiento mismo: la historia de Virrey Solís también imprime «N.º orden de
+    # direccionamiento» con el número que se acaba de generar, y eso no significa que esté usado.
+    if tipo == "AUTORIZACION" or (tipo == "ORDEN" and ex.direccionamiento_con_valor is not None):
         if ex.direccionamiento_con_valor:
             cambios["autorizacion_estado"] = "POSIBLEMENTE_UTILIZADA"
             alertas.append(_alerta(
@@ -305,7 +307,8 @@ def evaluar(
     if not revisada:
         servicio = ex.valor("SERVICIO") if tipo == "ORDEN" else None
         actual = solicitud.get("categoria_probable") or "SIN_CLASIFICAR"
-        if tipo == "ORDEN" and (servicio or solicitud.get("servicio_texto")):
+        # Una orden sin servicio legible no reclasifica lo que ya precisó la historia.
+        if tipo == "ORDEN" and (servicio or (actual == "SIN_CLASIFICAR" and solicitud.get("servicio_texto"))):
             cat, motivo, conf, generica = clasificar_servicio(servicio or solicitud.get("servicio_texto"))
             if ex.emitida_por_promover and cat not in ("SIN_CLASIFICAR", "FUERA_DE_ALCANCE"):
                 motivo, conf = f"Orden emitida por PROMOVER: se respeta el servicio indicado (RB-011). {motivo}", "ALTA"

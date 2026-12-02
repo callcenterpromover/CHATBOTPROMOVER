@@ -311,6 +311,50 @@ def test_historia_no_guarda_el_motivo_de_consulta_como_servicio():
     assert orden.valor("SERVICIO") == "TERAPIA FISICA INTEGRAL 10 SESIONES"
 
 
+def test_calibracion_2026_12_servicio_eps_documento_y_nombre():
+    # Línea del servicio cortada en dos (direccionamiento de Virrey Solís) y EPS por el formato.
+    d = extraer("DIRECCIONAMIENTO CONSULTAS PARAMEDICAS\nDOCUMENTO: REGISTRO CIVIL DOCUMENTO: 1100000099\n"
+                "NOMBRE: ANA EJEMPLO TRES CONTRATO: 9000\nSERVICIOS DIRECCIONADOS\n"
+                "8902100000 1 CONSULTAS PARAMEDICAS - CONSULTA DE PRIMERA VEZ POR\n- FONOAUDIOLOGIA\n")
+    assert d.valor("SERVICIO") == "CONSULTAS PARAMEDICAS - CONSULTA DE PRIMERA VEZ POR FONOAUDIOLOGIA"
+    assert d.valor("EPS") == "SALUD_TOTAL"
+    assert d.valor("DOCUMENTO") == "1100000099"
+    assert d.valor("NOMBRE") == "ANA EJEMPLO TRES"
+    # Lo que sigue a la cantidad no es el servicio; basura del OCR no se toma como servicio.
+    o = extraer("SOLICITUDES EXTERNAS\nSOS PGP\n931001 TERAPIA FISICA INTEGRAL 10 SE ENVIA NUEVAMENTE ORDEN DE TERAPIAS\n")
+    assert o.valor("SERVICIO") == "TERAPIA FISICA INTEGRAL"
+    assert extraer("ORDEN MEDICA\n... FISIOTERAPIA .. _ 17 - CE E\n").valor("SERVICIO") is None
+    assert extraer("ORDEN MEDICA\nIPS COMFANDI TORRES\n").valor("EPS") == "SOS"
+
+
+def test_nombre_del_prestador_no_es_el_del_paciente():
+    ex = extraer("HISTORIA CLINICA\nNOMBRE: IPS EJEMPLO SUR, HABILITACION: 760010000000\nNOMBRE: ANA EJEMPLO CUATRO FECHA ATENCION: 2026-11-28\n")
+    assert ex.valor("NOMBRE") == "ANA EJEMPLO CUATRO"
+
+
+def test_orden_sin_servicio_no_pisa_la_clasificacion_de_la_historia():
+    ya = {**SOLICITUD, "categoria_probable": "FISIOTERAPIA", "clasificacion_confianza": "MEDIA"}
+    r = evaluar(ya, extraer("ORDEN MEDICA\nDOCUMENTO: CC 1000000001\n"), "LEGIBLE", hoy=HOY)
+    assert "categoria_probable" not in r["solicitud"]
+
+
+def test_historia_primero_fisioterapia_y_posterior_fisiatria():
+    ex = extraer("HISTORIA CLINICA\nANALISIS Y PLAN DE MANEJO:\nSE INDICA VALORACION POR FISIOTERAPIA Y POSTERIOR "
+                 "REMISION A FISIATRIA PARA DEFINIR CONDUCTA\n")
+    assert ex.especialidad_en_historia == "FISIOTERAPIA"
+    # Sin orden explícito entre las dos, no se elige.
+    ex2 = extraer("HISTORIA CLINICA\nANALISIS Y PLAN DE MANEJO:\nVALORACION POR FISIOTERAPIA Y FISIATRIA\n")
+    assert ex2.especialidad_en_historia is None
+
+
+def test_direccionamiento_impreso_en_la_historia_no_es_autorizacion_usada():
+    hist = extraer("HISTORIA CLINICA\nVIRREY SOLIS\nNO. ORDEN DE DIRECCIONAMIENTO: 02033-2666076666\nMOTIVO DE CONSULTA: DOLOR\n")
+    r = evaluar(SOLICITUD, hist, "LEGIBLE", hoy=HOY)
+    assert "AUTORIZACION_POSIBLEMENTE_UTILIZADA" not in codigos(r)
+    orden = extraer("DIRECCIONAMIENTO CONSULTAS PARAMEDICAS\nNO. ORDEN DE DIRECCIONAMIENTO: 02033-2666076666\n")
+    assert "AUTORIZACION_POSIBLEMENTE_UTILIZADA" in codigos(evaluar(SOLICITUD, orden, "LEGIBLE", hoy=HOY))
+
+
 def test_nombre_sin_letras_sueltas_al_final():
     ex = extraer("ORDEN MEDICA\nPaciente: LAURA PRUEBA VEINTE C.C. 1000000020")
     assert ex.valor("NOMBRE") == "LAURA PRUEBA VEINTE"
