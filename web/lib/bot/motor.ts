@@ -57,6 +57,7 @@ export type Datos = {
   avisoUrgencia?: string; // último aviso de urgencias enviado (no se repite en 30 min)
   avisoFormato?: string; // último aviso de «solo texto, fotos y PDF» (no se repite en 30 min)
   avisoReenvio?: string; // último pedido de reenviar un documento ilegible (lo escribe servicio.ts)
+  avisoSinDocumento?: string; // última orientación por «no tengo la orden/historia/plan» (no se repite en 30 min)
   avisoPersona?: string; // última respuesta a «quiero hablar con un asesor» (no se repite en 30 min)
   // Lo que el paciente mandó en el primer mensaje, antes de leer el aviso de tratamiento de datos.
   // Se aplica a la solicitud solo si continúa la conversación (la aceptación); si no, no se usa.
@@ -337,7 +338,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   // la conversación queda terminada; si vuelve a escribir (o pregunta por su proceso pasada la media
   // hora del saludo), se le responde una sola vez con lo que falta.
   // Cada mensaje enviado cuenta para el límite mensual: el mismo aviso no se repite en media hora.
-  const avisar = (clave: "avisoUrgencia" | "avisoFormato" | "avisoPersona", texto: string) => {
+  const avisar = (clave: "avisoUrgencia" | "avisoFormato" | "avisoPersona" | "avisoSinDocumento", texto: string) => {
     if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return;
     datos[clave] = ctx.ahora;
     respuestas.push(texto);
@@ -395,6 +396,7 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     const responder = tocaResponder(texto);
     datos.ultimaEntrada = ctx.ahora;
     // Continuar la conversación después del saludo es la aceptación (texto PRELIMINAR).
+    const yaCreada = datos.solicitudCreada === true;
     // Un «no» (o «cancelar») antes de que exista la solicitud no es aceptación: no se guarda nada.
     const t0 = entrada.tipo === "texto" ? normalizar(entrada.texto) : "";
     if (!datos.solicitudCreada && (RECHAZO.test(t0) || CANCELAR.test(t0))) {
@@ -427,6 +429,16 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
         avisar("avisoPersona", M.persona);
       }
       if (CANCELAR.test(t)) return desistir();
+      // «NUEVA» a mitad de una solicitud: se explica en vez de ignorarlo (la actual sigue abierta).
+      if (yaCreada && (t === "nueva" || t === "nueva solicitud")) {
+        respuestas.push(M.nuevaEnCurso);
+        return fin();
+      }
+      // «No tengo la orden»: se le dice qué hacer, una vez cada media hora.
+      if (NO_TENGO.test(t)) {
+        const guia = /\borden\b/.test(t) ? M.faltaOrden : /\bhistoria\b/.test(t) ? M.faltaHistoria : /\bplan\b/.test(t) ? M.sinPlan : null;
+        if (guia) avisar("avisoSinDocumento", guia);
+      }
       const docs = sol.documento ? [] : extraerDocumentos(entrada.texto);
       if (docs.length > 1) respuestas.push(M.documentoAmbiguo);
       const doc = docs.length === 1 ? docs[0] : null;

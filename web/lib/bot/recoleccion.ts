@@ -23,6 +23,9 @@ const PALABRAS_VACIAS = new Set([
   "este", "esto", "ok", "listo", "lista", "si", "no", "bien", "vale", "perfecto", "claro", "todo", "nada", "nueva",
   "cancelar", "urgente", "ayuda", "informacion", "demora", "mama", "papa", "hijo", "hija", "esposo", "esposa",
   "senor", "senora", "sr", "sra", "puedo", "puede", "pueden", "celular", "telefono", "cel", "tel", "whatsapp",
+  // EPS y lugares: «Salud Total», «Nueva EPS», «Cali, Valle» no son nombres.
+  "salud", "total", "sos", "sura", "sanitas", "coomeva", "compensar", "famisanar", "emssanar", "asmet", "comfenalco",
+  "cali", "valle", "cauca", "barrio", "sede", "consulta", "cirugia", "rodilla", "hombro", "columna", "espalda",
 ]);
 // Partículas que van dentro de un nombre («María de los Ángeles»), nunca al principio ni al final.
 const CONECTORES = new Set(["de", "del", "la", "las", "los", "san"]);
@@ -95,14 +98,22 @@ export function extraerNombre(texto: string): string | null {
       continue;
     }
     if (/[?¿]/.test(linea)) continue;
-    const sinSaludo = linea.slice(clave(linea).match(SALUDO_INICIAL)?.[0].length ?? 0);
-    const sinCedula = sinSaludo.replace(/\b(?:c\.?\s?c\.?|cedula|cédula)\b\.?:?/giu, " ");
-    const ps = palabras(sinCedula);
-    if (!ps || ps.some((p) => PALABRAS_VACIAS.has(clave(p)))) continue;
-    const n = comoNombre(ps);
-    if (n) return n;
+    // La línea completa o, si trae comas («Pedro Prueba, 1000000033, terapia física»), cada trozo.
+    for (const trozo of [linea, ...(linea.includes(",") ? linea.split(",") : [])]) {
+      const n = soloNombre(trozo.trim());
+      if (n) return n;
+    }
   }
   return null;
+}
+
+/** El trozo es únicamente un nombre (quitando saludo inicial y cédula), o null. */
+function soloNombre(trozo: string): string | null {
+  const sinSaludo = trozo.slice(clave(trozo).match(SALUDO_INICIAL)?.[0].length ?? 0);
+  const sinCedula = sinSaludo.replace(/\b(?:c\.?\s?c\.?|cedula|cédula)\b\.?:?/giu, " ");
+  const ps = palabras(sinCedula);
+  if (!ps || ps.some((p) => PALABRAS_VACIAS.has(clave(p)))) return null;
+  return comoNombre(ps);
 }
 
 export type Estado =

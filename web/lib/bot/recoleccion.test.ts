@@ -34,6 +34,10 @@ describe("datos escritos por el paciente", () => {
     ["Mi papá se llama Ramiro Prueba Gómez, cédula 16000028", "Ramiro Prueba Gómez"],
     ["su nombre es Ana Prueba", "Ana Prueba"],
     ["¿cómo se llama el doctor?", null],
+    ["Pedro Prueba Salas, 1000000033, terapia física", "Pedro Prueba Salas"],
+    ["Hola, Salud Total, terapia", null],
+    ["Cali, Valle del Cauca", null],
+    ["Hola, quiero una cita, gracias", null],
   ])("nombre en «%s»", (texto, esperado) => expect(extraerNombre(texto)).toBe(esperado));
 });
 

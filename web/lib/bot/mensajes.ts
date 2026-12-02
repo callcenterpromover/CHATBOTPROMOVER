@@ -149,6 +149,11 @@ export const M = {
     "Este canal no atiende urgencias. Si el paciente tiene una urgencia, acude al servicio de urgencias más cercano o llama a la línea 123.",
   persona: "Listo, le avisamos al equipo que quieres hablar con una persona y te contactarán. Mientras tanto puedes seguir con la solicitud.",
   cancelada: "Entendido, no seguimos con la solicitud. Si cambias de opinión, escríbenos.",
+  nuevaEnCurso:
+    "Todavía estamos recibiendo tu solicitud actual: envía lo que falta por aquí. Cuando esté completa puedes escribir *NUEVA* para registrar otra. " +
+    "Si prefieres empezar de cero, escribe *CANCELAR* y luego vuelve a escribirnos.",
+  sinPlan:
+    "Si no tienes el plan de tratamiento, envía la orden médica y la historia clínica en su lugar.",
   documentoAmbiguo:
     "Vemos más de un número de documento. ¿Cuál es el del paciente (quien va a la cita)? Escríbelo solo, sin puntos.",
 

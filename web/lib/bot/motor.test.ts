@@ -475,6 +475,21 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(inicio.estado.datos.pendiente).toBeUndefined();
   });
 
+  it("NUEVA a mitad de la solicitud explica que la actual sigue abierta", () => {
+    const r = procesar(recolectando(3, { solicitudCreada: true }), texto("NUEVA"), ctx({ documento: "1" }));
+    expect(r.respuestas).toEqual([M.nuevaEnCurso]);
+    expect(r.acciones).toEqual([]);
+  });
+
+  it("«no tengo la orden» recibe una orientación, una vez cada media hora", () => {
+    const r = procesar(recolectando(3, { solicitudCreada: true }), texto("No tengo la orden todavía"), ctx());
+    expect(r.respuestas).toEqual([M.faltaOrden]);
+    expect(procesar(r.estado, texto("no tengo la orden"), ctx()).respuestas).toEqual([]);
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("no tengo la historia"), ctx()).respuestas).toEqual([M.faltaHistoria]);
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("no tengo plan"), ctx()).respuestas).toEqual([M.sinPlan]);
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("no la tengo"), ctx()).respuestas).toEqual([]);
+  });
+
   it("antes de media hora no responde aunque falte algo", () => {
     const r = procesar(recolectando(10, { solicitudCreada: true }), texto("hola?"), ctx());
     expect(r.respuestas).toEqual([]);
