@@ -280,6 +280,42 @@ def test_estado_lista_para_revision_solo_si_no_falta_nada():
     assert calcular_estado({**completa, "eps": "OTRA"}, False) == "PENDIENTE_VERIFICACION_HUMANA"
 
 
+def test_flujo_corto_completa_datos_vacios_con_lo_leido_sin_pisar_lo_escrito():
+    # El bot ya no pregunta EPS ni servicio: los toma la orden.
+    vacia = {**SOLICITUD, "nombre": None, "documento": None, "eps": "SIN_DEFINIR", "servicio_texto": None}
+    r = evaluar(vacia, extraer(ORDEN), "LEGIBLE", hoy=HOY)
+    assert r["solicitud"]["documento"] == "1000000001"
+    assert r["solicitud"]["nombre"] == "Maria Ejemplo Uno"
+    assert r["solicitud"]["eps"] == "SALUD_TOTAL"
+    assert r["solicitud"]["servicio_texto"].lower().startswith("terapia fisica integral")
+    # Lo que escribió el paciente no se toca.
+    r2 = evaluar(SOLICITUD, extraer(ORDEN), "LEGIBLE", hoy=HOY)
+    assert not {"documento", "nombre", "eps", "servicio_texto"} & r2["solicitud"].keys()
+    # Con lectura dudosa no se llena nada.
+    r3 = evaluar(vacia, extraer(ORDEN), "POSIBLEMENTE_ILEGIBLE", hoy=HOY)
+    assert "documento" not in r3["solicitud"]
+
+
+def test_estado_con_plan_no_espera_orden_ni_historia():
+    con_plan = {**SOLICITUD, "plan_estado": "RECIBIDO", "categoria_probable": "FISIOTERAPIA"}
+    assert calcular_estado(con_plan, False) == "LISTA_PARA_REVISION"
+    assert calcular_estado({**SOLICITUD, "categoria_probable": "FISIOTERAPIA"}, False) == "ESPERANDO_ORDEN"
+    sin_servicio = {**con_plan, "servicio_texto": None}
+    assert calcular_estado(sin_servicio, False) == "PENDIENTE_VERIFICACION_HUMANA"
+
+
+def test_historia_no_guarda_el_motivo_de_consulta_como_servicio():
+    ex = extraer("HISTORIA CLINICA\nPaciente: ANA EJEMPLO DOS\nConsulta: dolor lumbar de dos meses de evolucion\n")
+    assert ex.valor("SERVICIO") is None
+    orden = extraer("ORDEN MEDICA\nConsulta: dolor lumbar\nTerapia fisica integral 10 sesiones")
+    assert orden.valor("SERVICIO") == "TERAPIA FISICA INTEGRAL 10 SESIONES"
+
+
+def test_nombre_sin_letras_sueltas_al_final():
+    ex = extraer("ORDEN MEDICA\nPaciente: LAURA PRUEBA VEINTE C.C. 1000000020")
+    assert ex.valor("NOMBRE") == "LAURA PRUEBA VEINTE"
+
+
 # ---------------------------------------------------------------- calibración 2026-11
 
 @pytest.mark.parametrize("texto,categoria", [

@@ -109,9 +109,11 @@ def calcular_estado(s: dict, hay_alertas_abiertas: bool) -> str:
         return "DOCUMENTOS_POR_REENVIAR"
     if not s.get("nombre") or not s.get("documento"):
         return "ESPERANDO_DATOS"
-    if s.get("orden_estado") == "NO_RECIBIDA":
+    # Flujo corto del bot: el plan de tratamiento reemplaza la orden y la historia (continuidad).
+    con_plan = s.get("plan_estado") == "RECIBIDO"
+    if s.get("orden_estado") == "NO_RECIBIDA" and not con_plan:
         return "ESPERANDO_ORDEN"
-    if s.get("historia_estado") == "NO_RECIBIDA":
+    if s.get("historia_estado") == "NO_RECIBIDA" and not con_plan:
         return "ESPERANDO_HISTORIA"
     if s.get("plan_estado") == "REQUERIDO_PENDIENTE":
         return "ESPERANDO_PLAN"
@@ -120,6 +122,7 @@ def calcular_estado(s: dict, hay_alertas_abiertas: bool) -> str:
         or s.get("historia_estado") == "POSIBLEMENTE_INCOMPLETA"
         or s.get("autorizacion_estado") in ("PENDIENTE_VERIFICACION_HUMANA", "POSIBLEMENTE_UTILIZADA")
         or s.get("eps") not in ("SALUD_TOTAL", "SOS")
+        or not s.get("servicio_texto")
         or s.get("categoria_probable") in ("SIN_CLASIFICAR", "FUERA_DE_ALCANCE")
     ):
         return "PENDIENTE_VERIFICACION_HUMANA"
@@ -209,6 +212,22 @@ def evaluar(
             "campo": c.campo, "origen": tipo if tipo != "DESCONOCIDO" else "ORDEN",
             "valor_ocr": c.valor, "confianza": confianza, "verificacion": verificacion,
         })
+
+    # --- Datos que el paciente no escribió (flujo corto: el bot ya no pregunta EPS ni servicio) ---
+    # Solo se llenan campos vacíos y con lectura clara: nunca se reemplaza lo que escribió el
+    # paciente ni lo que corrigió el equipo. El equipo los ve en el panel y puede corregirlos.
+    if not dudoso:
+        for c in ex.campos:
+            if c.confianza not in ("ALTA", "MEDIA"):
+                continue
+            if c.campo == "DOCUMENTO" and not solicitud.get("documento"):
+                cambios["documento"] = c.valor
+            elif c.campo == "NOMBRE" and not solicitud.get("nombre"):
+                cambios["nombre"] = c.valor.title()
+            elif c.campo == "EPS" and solicitud.get("eps") in (None, "SIN_DEFINIR"):
+                cambios["eps"] = c.valor
+            elif c.campo == "SERVICIO" and tipo in ("ORDEN", "AUTORIZACION", "PLAN") and not solicitud.get("servicio_texto"):
+                cambios["servicio_texto"] = c.valor.capitalize()
 
     # --- Estado de cada documento ----------------------------------------------------
     if tipo == "DESCONOCIDO":

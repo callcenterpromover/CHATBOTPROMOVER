@@ -204,6 +204,8 @@ def extraer(texto: str) -> Extraccion:
         nombre = re.sub(
             r"\s+(?:C ?C|T ?I|DOCUMENTO|[IL1]DENTIFICA\w*|EDAD|EPS|FECHA|SEXO|TIPO|TELEFONO|NIT)\b.*$", "", m[1]
         ).strip()
+        # Letras sueltas al final: restos de «C.C.» o «T.I.» cortados por el OCR («LAURA PRUEBA VEINTE C»).
+        nombre = re.sub(r"(?:\s+[A-Z])+$", "", nombre)
         if len(nombre.split()) >= 2 and not re.search(
             r"PROMOVER|SALUD|AMBULATORIO|AFILIADO|PLAN |IPS|CLINICA|EPS|TERAPIAS", nombre
         ):
@@ -217,11 +219,15 @@ def extraer(texto: str) -> Extraccion:
 
     # Servicio: la línea del procedimiento (con o sin código CUPS delante). Se saltan el título
     # del formato y el nombre del prestador («PROMOVER SAS MD TERAPIAS CALI»).
-    for m in re.finditer(
+    # Solo en órdenes, autorizaciones y planes: en la historia esa línea suele ser el motivo de
+    # consulta («Consulta: dolor lumbar…»), que es texto clínico y no se guarda.
+    for m in [] if r.tipo_documento not in ("ORDEN", "AUTORIZACION", "PLAN") else re.finditer(
         r"(?:\b\d{6}\b[^\n\w]{0,3})?((?:CONSULTAS PARAMEDICAS ?- ?)?(?:CONSULTA|TERAPIA|VALORACION|INGRESO)"
         r"[^\n]{6,100})", t
     ):
         servicio = m[1].strip(" .-")
+        if re.match(r"CONSULTA\s*:", servicio):
+            continue  # «Consulta: …» es el motivo de consulta, no el servicio
         if not re.search(r"POR UTILI|ORDEN DE|\bNIT\b|CODIGO|PROMOVER|TERAPIAS CALI|CONSULTA EXTERNA", servicio):
             r.campos.append(Campo("SERVICIO", servicio, "MEDIA"))
             break
