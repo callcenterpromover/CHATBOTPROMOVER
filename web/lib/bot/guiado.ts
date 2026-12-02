@@ -1,0 +1,576 @@
+// Conversación guiada (docs/superpowers/specs/2026-12-02-conversacion-guiada-design.md).
+// Entiende qué quiere el paciente, responde siempre con el siguiente paso, informa los horarios de
+// Agendas y confirma los datos. Función pura: no toca la base ni la red. Un mensaje del paciente recibe
+// UNA respuesta (las partes se unen). Nunca confirma citas: las asigna el equipo.
+
+import { franjasPara, opcionesPaciente, type ServicioCita } from "../horarios";
+import { DIAS_MAX_INASISTENCIA, diasDesde, interpretarUltimaAsistencia } from "./flujo";
+import {
+  detectarEdad, detectarEps, detectarFamilia, detectarIntencion, detectarPreferencia, FAMILIAS, familiaDe,
+  familiasDisponibles, horariosDe, serviciosDe, type Familia,
+} from "./intencion";
+import { M } from "./mensajes";
+import { ESTADO_INICIAL, type Accion, type CamposSolicitud, type Contexto, type Datos, type Entrada, type Espera, type Estado, type Resultado, type SolicitudContexto } from "./motor";
+import { enumerar, estadoRecoleccion, extraerDocumentos, extraerNombre, extraerNombreDePila, hayIlegibles, minutosDesde, MINUTOS_ESPERA, tieneMarcadorNombre } from "./recoleccion";
+import {
+  ALERTA_CAMBIO_CITA, ALERTA_DESISTE, ALERTA_EPS, ALERTA_PERSONA, ANUNCIA_ENVIO, CAMBIO_CITA, CANCELAR, clave1,
+  epsNoAtendida, ES_NUEVA, esCorreccion, esCortesia, NO_SE, NO_TENGO, normalizar, OTRO_PACIENTE, PARA_PACIENTE, PIDE_PERSONA, RECHAZO,
+} from "./texto";
+
+const CONFIRMA = /^(si|s|correcto|confirmo|exacto|asi es|perfecto|listo|ok|okey|okay|dale|claro|de acuerdo|todo bien|esta bien|todo correcto|esta correcto)\b(?!.*\b(pero|menos|excepto|no)\b)/;
+const NIEGA = /^(no|n)\b/;
+const EPS_TEXTO = { SALUD_TOTAL: "Salud Total", SOS: "SOS", OTRA: "Otra" } as const;
+
+function crear(estado: Estado, ctx: Contexto) {
+  let datos: Datos = { ...estado.datos };
+  const acciones: Accion[] = [];
+  const partes: string[] = [];
+  const cat = ctx.catalogo?.servicios.length ? ctx.catalogo : null;
+  const docs = ctx.documentos ?? [];
+  // Vista de la solicitud; antes de la aceptación, lo entendido vive en datos.pendiente.
+  const sol: NonNullable<SolicitudContexto> = { ...(ctx.solicitud ?? {}), ...(datos.pendiente?.campos ?? {}) };
+
+  const pend = () => (datos.pendiente = { ...(datos.pendiente ?? {}) });
+  const guardar = (campos: CamposSolicitud) => {
+    if (!Object.keys(campos).length) return;
+    Object.assign(sol, campos);
+    if (datos.solicitudCreada) acciones.push({ tipo: "actualizar", campos });
+    else pend().campos = { ...(datos.pendiente?.campos ?? {}), ...campos };
+  };
+  const alertar = (a: Accion) => {
+    if (datos.solicitudCreada) acciones.push(a);
+    else pend().alertas = [...(datos.pendiente?.alertas ?? []), a];
+  };
+  /** El paciente aceptó (siguió después del aviso): se crea la solicitud con lo que ya se entendió. */
+  const aceptar = () => {
+    if (datos.solicitudCreada) return;
+    datos.solicitudCreada = true;
+    acciones.push({ tipo: "crearSolicitud" });
+    const p = datos.pendiente;
+    delete datos.pendiente;
+    if (p?.campos) acciones.push({ tipo: "actualizar", campos: p.campos });
+    for (const mediaId of p?.medios ?? []) acciones.push({ tipo: "encolar", mediaId, tipoDocumento: "DESCONOCIDO" });
+    acciones.push(...(p?.alertas ?? []));
+  };
+
+  // ---------------------------------------------------------------- servicio elegido
+
+  const recoleccion = () => estadoRecoleccion(sol, docs, ctx.campos ?? []);
+  const leidos = new Set(docs.filter((d) => d.estado === "COMPLETADO").map((d) => d.tipo_documento));
+  /** Faltan la cédula o el nombre (cuentan los que leyó el OCR). */
+  const faltanDatos = (): string[] => {
+    const r = estadoRecoleccion(sol, [{ tipo_documento: "DESCONOCIDO", estado: "COMPLETADO" }], ctx.campos ?? []);
+    return r.tipo === "EN_REVISION" ? r.faltanDatos : [];
+  };
+  const documentosListos = () => leidos.has("PLAN") || (leidos.has("ORDEN") && leidos.has("HISTORIA"));
+
+  /** Lo que leyó el OCR también dice el servicio y si es continuidad. */
+  const deducir = () => {
+    if (!datos.familia && sol.servicio_texto) {
+      const f = detectarFamilia(normalizar(sol.servicio_texto));
+      if (f) datos.familia = f;
+    }
+    if (!datos.modo && leidos.has("PLAN")) datos.modo = "TERAPIA";
+    if (!datos.modo && leidos.has("ORDEN")) datos.modo = "CITA";
+  };
+  const servicio = (): ServicioCita | null =>
+    cat && datos.familia ? (serviciosDe(cat, datos.familia, sol.eps, datos.modo)[0] ?? null) : null;
+  const esEspecialista = () => !!datos.familia && !familiaDe(datos.familia).continuidad;
+  const opciones = (s: ServicioCita) => (cat ? opcionesPaciente(franjasPara(cat, s, sol.edad), s.duracion_min) : []);
+
+  // ---------------------------------------------------------------- qué falta
+
+  const siguiente = (): Espera => {
+    deducir();
+    if (datos.tema === "CAMBIO") return faltanDatos().length ? "DATOS" : "NADA";
+    const nadaAun = !datos.tema && !datos.modo && !datos.familia && !sol.servicio_texto && !sol.documento && !sol.nombre && !sol.eps && !docs.length;
+    if (nadaAun && !datos.pendiente?.medios?.length) return "INTENCION";
+    if (!datos.familia && !sol.servicio_texto) return "SERVICIO";
+    if (datos.familia && familiaDe(datos.familia).continuidad && !datos.modo) return "MODO";
+    if (!sol.eps || sol.eps === "SIN_DEFINIR") return "EPS";
+    if (sol.eps === "OTRA") return faltanDatos().length ? "DATOS" : "CIERRE";
+    const s = servicio();
+    if (s && sol.edad == null && (s.por_grupo_edad || s.edad_minima != null)) return "EDAD";
+    if (s && s.edad_minima != null && sol.edad != null && sol.edad < s.edad_minima) return "MENOR";
+    if (datos.familia && esEspecialista() && cat && !s && !datos.especialistaAvisado) return "SIN_ESPECIALISTA";
+    if (s && sol.servicio_cita_id !== s.id) guardar({ servicio_cita_id: s.id, servicio_texto: s.nombre });
+    else if (!s && datos.familia && !sol.servicio_texto) guardar({ servicio_texto: familiaDe(datos.familia).nombre });
+    if (datos.modo === "TERAPIA" && !sol.ultima_asistencia && !datos.sinFecha && !esEspecialista()) return "ULTIMA";
+    if (s && opciones(s).length && datos.preferenciaDe !== s.id) return "PREFERENCIA";
+    if (faltanDatos().length) return "DATOS";
+    if (!documentosListos() && !datos.documentosRevisa) return "DOCS";
+    return recoleccion().tipo === "LEYENDO" ? "DOCS" : "CONFIRMAR";
+  };
+
+  const pedirDocumentos = (): string => {
+    const r = recoleccion();
+    if (r.tipo === "LEYENDO") return M.leyendo;
+    if (r.tipo === "EN_REVISION") return M.g.documentosRevisa;
+    if (datos.modo === "TERAPIA") return M.g.pedirPlan;
+    if (leidos.has("ORDEN")) return M.g.falta("la historia clínica completa");
+    if (leidos.has("HISTORIA")) return M.g.falta("la orden médica");
+    return M.g.pedirDocumentos;
+  };
+
+  const resumen = (): string => {
+    const leido = (campo: string) => (ctx.campos ?? []).find((c) => c.campo === campo && c.confianza !== "BAJA")?.valor_ocr;
+    const tipos = [leidos.has("PLAN") && "plan de tratamiento", leidos.has("ORDEN") && "orden médica", leidos.has("HISTORIA") && "historia clínica"].filter((x): x is string => !!x);
+    const lineas = [
+      `• Paciente: ${sol.nombre ?? leido("NOMBRE") ?? "—"}`,
+      `• Documento: ${sol.documento ?? leido("DOCUMENTO") ?? "—"}`,
+      `• EPS: ${sol.eps_texto ?? EPS_TEXTO[sol.eps as keyof typeof EPS_TEXTO] ?? "—"}`,
+      `• Servicio: ${sol.servicio_texto ?? "—"}`,
+      ...(sol.edad != null ? [`• Edad: ${sol.edad} años`] : []),
+      ...(sol.ultima_asistencia ? [`• Última terapia: ${sol.ultima_asistencia.split("-").reverse().join("/")}`] : []),
+      ...(sol.preferencia_horario ? [`• Horario que prefieres: ${sol.preferencia_horario}`] : []),
+      `• Documentos: ${tipos.length ? enumerar(tipos) : "los revisa el equipo"}`,
+    ];
+    return M.g.confirmar(lineas.join("\n"));
+  };
+
+  const preguntar = (e: Espera): string => {
+    datos.espera = e;
+    switch (e) {
+      case "INTENCION":
+        return M.g.menu;
+      case "SERVICIO": {
+        const fams = cat ? familiasDisponibles(cat, sol.eps) : [];
+        datos.opcionesServicio = fams;
+        return fams.length ? M.g.servicio(fams.map((f) => familiaDe(f).nombre)) : M.servicio;
+      }
+      case "MODO":
+        return M.g.modo(familiaDe(datos.familia!).nombre);
+      case "EPS":
+        return M.eps;
+      case "EDAD":
+        return M.edad;
+      case "ULTIMA":
+        return M.ultimaAsistencia;
+      case "PREFERENCIA": {
+        const s = servicio()!;
+        datos.franjas = opciones(s);
+        return M.preferenciaOpciones(s.nombre, s.duracion_min, datos.franjas);
+      }
+      case "DATOS": {
+        const f = faltanDatos();
+        return M.g.pedirDatos(enumerar(f.length ? f : ["el número de cédula", "el nombre completo"]));
+      }
+      case "DOCS":
+        return pedirDocumentos();
+      case "CONFIRMAR":
+        return resumen();
+      case "CORREGIR":
+        return M.g.queCorrijo;
+      case "OFERTA":
+        return M.g.oferta;
+      default:
+        return "";
+    }
+  };
+
+  /** Avanza al siguiente paso y agrega su pregunta. Algunos pasos no preguntan: resuelven y siguen. */
+  const avanzar = (): { cierre?: "COMPLETA" } => {
+    for (let i = 0; i < 4; i++) {
+      const e = siguiente();
+      if (e === "MENOR") {
+        const s = servicio()!;
+        alertar({
+          tipo: "alerta",
+          codigo: "MENOR_EDAD_ESPECIALISTA",
+          detalle: `El paciente tiene ${sol.edad} años y pidió ${s.nombre}, que no atiende a menores de ${s.edad_minima} años. El bot le indicó acudir a su EPS para que lo redirijan.`,
+        });
+        delete datos.familia;
+        partes.push(M.g.menorEspecialista(s.edad_minima!));
+        partes.push(preguntar("SERVICIO"));
+        return {};
+      }
+      if (e === "SIN_ESPECIALISTA") {
+        datos.especialistaAvisado = true;
+        guardar({ servicio_texto: familiaDe(datos.familia!).nombre });
+        alertar({
+          tipo: "alerta",
+          codigo: "ESPECIALISTA_OTRA_EPS",
+          detalle: `El paciente pidió ${familiaDe(datos.familia!).nombre}, que en Agendas no está habilitado para su EPS. El bot le indicó que el equipo lo revisa.`,
+        });
+        partes.push(M.g.especialistaRevisa(familiaDe(datos.familia!).nombre));
+        continue;
+      }
+      if (e === "CIERRE") {
+        partes.push(M.g.cierreOtraEps);
+        return { cierre: "COMPLETA" };
+      }
+      if (e === "NADA") {
+        datos.espera = "NADA";
+        partes.push(M.g.cambioListo);
+        return {};
+      }
+      partes.push(preguntar(e));
+      return {};
+    }
+    return {};
+  };
+
+  /** Horarios de la familia elegida, o la pregunta que hace falta para mostrarlos. */
+  const informarHorarios = (): boolean => {
+    if (!datos.familia) {
+      const e = preguntar("SERVICIO");
+      partes.push(M.g.horariosDeQue, e);
+      return false;
+    }
+    const f = familiaDe(datos.familia);
+    const lista = cat ? serviciosDe(cat, datos.familia, sol.eps, datos.modo) : [];
+    // Si cada EPS tiene su propia agenda, primero se pregunta la EPS.
+    if (!sol.eps && new Set(lista.map((s) => s.eps)).size > 1) {
+      partes.push(preguntar("EPS"));
+      return false;
+    }
+    if (cat && !lista.length && esEspecialista() && sol.eps === "SALUD_TOTAL") partes.push(M.g.especialistaRevisa(f.nombre));
+    else if (!lista.length || lista.every((s) => !horariosDe(cat!, s, sol.edad).length)) partes.push(M.g.sinHorarios(f.nombre));
+    else partes.push(M.g.horarios(lista.map((s) => ({ nombre: s.nombre, horarios: horariosDe(cat!, s, sol.edad) })).filter((x) => x.horarios.length)));
+    datos.consulta = false;
+    return true;
+  };
+
+  return {
+    get datos() { return datos; },
+    set datos(d: Datos) { datos = d; },
+    sol, acciones, partes, cat, guardar, alertar, aceptar, siguiente, avanzar, preguntar, informarHorarios, servicio,
+    faltanDatos, recoleccion, opciones, pedirDocumentos,
+  };
+}
+
+const unir = (partes: string[]) => (partes.filter(Boolean).length ? [partes.filter(Boolean).join("\n\n")] : []);
+
+// ------------------------------------------------------------------ mensaje del paciente
+
+export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto): Resultado {
+  const g = crear(estado, ctx);
+  const { acciones, partes, sol } = g;
+  const inicio = estado.paso === "INICIO";
+  let paso = estado.paso;
+  if (inicio) g.datos = { inicio: ctx.ahora };
+  const datos = g.datos;
+  const silencio = minutosDesde(datos.ultimaEntrada ?? datos.inicio, ctx.ahora);
+  const eraCreada = datos.solicitudCreada === true;
+  const esperaba = datos.espera;
+  const fin = (): Resultado => {
+    if (g.datos.espera && g.datos.espera !== "PREFERENCIA") delete g.datos.franjas;
+    return { estado: { paso, datos: g.datos }, respuestas: unir(partes), acciones };
+  };
+  const avisar = (clave: "avisoFormato" | "avisoPersona" | "avisoDocumentoExtra", texto: string): boolean => {
+    if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return false;
+    datos[clave] = ctx.ahora;
+    partes.push(texto);
+    return true;
+  };
+  const cerrar = () => {
+    paso = "FINAL";
+    datos.completa = true;
+    delete datos.espera;
+  };
+  const seguir = () => {
+    if (paso === "FINAL") return;
+    if (g.avanzar().cierre) cerrar();
+  };
+  if (!inicio) datos.ultimaEntrada = ctx.ahora;
+
+  // --- Documentos, audios y otros formatos -------------------------------------------------
+  if (entrada.tipo === "media") {
+    if (inicio) {
+      paso = "RECOLECTANDO";
+      datos.pendiente = { medios: [entrada.mediaId] };
+      partes.push(M.saludo, M.g.documentoGuardado, g.preguntar("SERVICIO"));
+      return fin();
+    }
+    g.aceptar();
+    acciones.push({ tipo: "encolar", mediaId: entrada.mediaId, tipoDocumento: "DESCONOCIDO" });
+    if (paso === "FINAL" && silencio >= MINUTOS_ESPERA && avisar("avisoDocumentoExtra", M.documentoExtra)) {
+      acciones.push({ tipo: "alerta", codigo: "DOCUMENTO_DESPUES_DE_COMPLETA", detalle: "El paciente envió otro documento con la solicitud ya completa. Revisar si es para otra cita (otra orden)." });
+    }
+    return fin(); // varias fotos seguidas: se responde una vez, cuando el OCR termina de leerlas
+  }
+  if (entrada.tipo !== "texto") {
+    if (inicio) {
+      paso = "RECOLECTANDO";
+      partes.push(M.saludo, entrada.tipo === "audio" ? M.audio : "", g.preguntar("INTENCION"));
+      return fin();
+    }
+    if (avisar("avisoFormato", entrada.tipo === "audio" ? M.audio : M.noSoportado) && paso !== "FINAL") seguir();
+    return fin();
+  }
+
+  const texto = entrada.texto;
+  const t = normalizar(texto);
+  // «?» o «¿listo?» sueltos preguntan cómo va; no son una cortesía.
+  const pregunta = esCortesia(t) && texto.includes("?");
+  const cortesia = esCortesia(t) && !pregunta;
+  if (inicio) {
+    // «Gracias», «ok» o un emoji sueltos no abren una conversación nueva.
+    if (cortesia) return { estado: ESTADO_INICIAL, respuestas: [], acciones: [] };
+    paso = "RECOLECTANDO";
+    partes.push(M.saludo);
+  }
+
+  // --- Cierres y pedidos que valen en cualquier momento --------------------------------------
+  if (!inicio && !datos.solicitudCreada && esperaba !== "OFERTA" && (RECHAZO.test(t) || CANCELAR.test(t))) {
+    return { estado: ESTADO_INICIAL, respuestas: [CANCELAR.test(t) ? M.cancelada : M.consentimientoRechazado], acciones: [] };
+  }
+  if (!inicio && CANCELAR.test(t)) {
+    acciones.push(ALERTA_DESISTE, { tipo: "nuevaSolicitud" });
+    return { estado: ESTADO_INICIAL, respuestas: [M.cancelada], acciones };
+  }
+  if (paso === "FINAL" && ES_NUEVA.test(t)) {
+    acciones.push({ tipo: "nuevaSolicitud" });
+    const r = procesarGuiado(ESTADO_INICIAL, { tipo: "texto", texto: /^nueva( solicitud)?$/.test(t) ? "cita nueva" : texto }, { ...ctx, solicitud: null, documentos: [], campos: [] });
+    return { ...r, acciones: [...acciones, ...r.acciones] };
+  }
+  // «NUEVA» a mitad de una solicitud: la actual sigue abierta.
+  if (datos.solicitudCreada && paso !== "FINAL" && ES_NUEVA.test(t)) {
+    partes.push(M.nuevaEnCurso);
+    return fin();
+  }
+  if (cortesia && !inicio && !["CONFIRMAR", "OFERTA"].includes(esperaba ?? "") && !(esperaba === "DOCS" && /^listo/.test(t))) return fin();
+
+  // --- Qué dice el mensaje -------------------------------------------------------------------
+  const numero = /^(?:opcion |la |el )?(\d{1,2})$/.exec(t) ? Number(/(\d{1,2})$/.exec(t)![1]) : null;
+  const corrige = esCorreccion(t) || PARA_PACIENTE.test(t) || esperaba === "CONFIRMAR" || esperaba === "CORREGIR";
+  let intencion = detectarIntencion(t) ?? (pregunta ? "ESTADO" : null);
+  if (CAMBIO_CITA.test(t) || (inicio && CANCELAR.test(t))) intencion = "CAMBIO";
+  let entendido = false;
+  let eligioServicio = false;
+
+  if (PIDE_PERSONA.test(t) || (esperaba === "INTENCION" && numero === 5)) {
+    entendido = true;
+    if (!inicio) g.aceptar();
+    g.alertar(ALERTA_PERSONA);
+    avisar("avisoPersona", M.persona);
+  }
+  // Pide para una persona más con datos ya dados: no se mezclan; se registra aparte con NUEVA.
+  if ((sol.documento || sol.nombre) && OTRO_PACIENTE.test(t)) {
+    partes.push(paso === "FINAL" ? M.solicitudCompleta : M.otroPaciente);
+    return fin();
+  }
+  if (esperaba === "INTENCION" && numero !== null) {
+    intencion = numero === 1 ? "CITA" : numero === 2 ? "TERAPIA" : numero === 3 ? "HORARIOS" : numero === 4 ? "CAMBIO" : intencion;
+  }
+
+  // Servicio
+  if (esperaba === "SERVICIO" && numero !== null && datos.opcionesServicio?.[numero - 1]) {
+    datos.familia = datos.opcionesServicio[numero - 1] as Familia;
+    eligioServicio = true;
+  } else {
+    const f = detectarFamilia(t);
+    if (f && (!datos.familia || corrige || esperaba === "SERVICIO" || intencion === "HORARIOS")) {
+      if (f !== datos.familia) { delete datos.preferenciaDe; delete datos.especialistaAvisado; }
+      datos.familia = f;
+      eligioServicio = true;
+    } else if (f) entendido = true;
+  }
+  if (esperaba === "SERVICIO" && !eligioServicio && !g.cat && t.length >= 3 && !intencion) {
+    g.guardar({ servicio_texto: texto.trim().slice(0, 120) });
+    entendido = true;
+  }
+  if (eligioServicio) entendido = true;
+  if (paso !== "FINAL") {
+    // Primera vez o continuidad
+    if (esperaba === "MODO" && (numero === 1 || /primera|nueva|nunca|valoracion|no\b/.test(t))) { datos.modo = "CITA"; entendido = true; }
+    else if (esperaba === "MODO" && (numero === 2 || /ya |segu|contin|si\b/.test(t))) { datos.modo = "TERAPIA"; entendido = true; }
+    else if (intencion === "TERAPIA") datos.modo = "TERAPIA";
+    else if (!datos.modo && (/\b(valoracion|primera vez|cita nueva|control)\b/.test(t) || (esperaba === "INTENCION" && numero === 1))) datos.modo = "CITA";
+  }
+  // EPS
+  const epsOtra = epsNoAtendida(t);
+  const eps = detectarEps(t) ?? (esperaba === "EPS" ? (numero === 1 ? "SALUD_TOTAL" : numero === 2 ? "SOS" : null) : null);
+  if (eps && eps !== sol.eps && (!sol.eps || sol.eps === "SIN_DEFINIR" || corrige || esperaba === "EPS")) {
+    g.guardar({ eps, eps_texto: EPS_TEXTO[eps] });
+    delete datos.especialistaAvisado;
+    entendido = true;
+  } else if (eps) entendido = true;
+  else if ((epsOtra || (esperaba === "EPS" && (numero === 3 || t === "otra"))) && sol.eps !== "OTRA") {
+    g.guardar({ eps: "OTRA", eps_texto: epsOtra ?? "Otra" });
+    g.alertar(ALERTA_EPS);
+    partes.push(M.epsFueraDeAlcance);
+    entendido = true;
+  }
+  // Edad
+  const edad = esperaba === "ULTIMA" ? null : detectarEdad(t, esperaba === "EDAD");
+  if (edad !== null && (sol.edad == null || corrige || esperaba === "EDAD")) { g.guardar({ edad }); entendido = true; }
+  // Última terapia
+  if (esperaba === "ULTIMA") {
+    if (NO_SE.test(t) || t === "no recuerdo") {
+      datos.sinFecha = true;
+      entendido = true;
+      g.alertar({ tipo: "alerta", codigo: "CONTINUIDAD_SIN_FECHA", detalle: "El paciente no recuerda la fecha de su última terapia. Verificarla antes de agendar la continuidad." });
+    } else {
+      const fecha = interpretarUltimaAsistencia(texto, ctx.ahora);
+      if (fecha) {
+        entendido = true;
+        g.guardar({ ultima_asistencia: fecha });
+        const dias = diasDesde(fecha, ctx.ahora);
+        if (dias > DIAS_MAX_INASISTENCIA) {
+          g.aceptar();
+          acciones.push(
+            { tipo: "alerta", codigo: "CONTINUIDAD_VENCIDA", detalle: `Última asistencia hace ${dias} días (máximo ${DIAS_MAX_INASISTENCIA}). El bot le indicó ir a medicina general de su EPS para renovar órdenes y documentos.` },
+            { tipo: "nuevaSolicitud" },
+          );
+          return { estado: ESTADO_INICIAL, respuestas: [M.continuidadVencida(dias)], acciones };
+        }
+      }
+    }
+  }
+  // Horario preferido
+  const s0 = g.servicio();
+  if (esperaba === "PREFERENCIA" && s0 && numero !== null && datos.franjas) {
+    const n = numero;
+    if (n >= 1 && n <= datos.franjas.length + 1) {
+      g.guardar({ preferencia_horario: n > datos.franjas.length ? "Cualquier horario" : datos.franjas[n - 1] });
+      datos.preferenciaDe = s0.id;
+      entendido = true;
+    }
+  } else if (s0 && g.cat && (esperaba === "PREFERENCIA" || corrige) && !intencion) {
+    const p = detectarPreferencia(t, g.cat, s0, sol.edad) ?? (esperaba === "PREFERENCIA" && NIEGA.test(t) ? { texto: "Cualquier horario", disponible: true } : null);
+    if (p?.disponible) {
+      g.guardar({ preferencia_horario: p.texto });
+      datos.preferenciaDe = s0.id;
+      partes.push(M.g.preferenciaAnotada(p.texto));
+      entendido = true;
+    } else if (p) {
+      partes.push(M.g.horarioNoDisponible(s0.nombre));
+      entendido = true;
+      if (esperaba === "CORREGIR" || esperaba === "CONFIRMAR") delete datos.preferenciaDe;
+    }
+  }
+  // Cédula y nombre
+  let numeros = sol.documento && !corrige ? [] : extraerDocumentos(texto);
+  if (corrige && sol.documento) numeros = numeros.filter((d) => d !== sol.documento);
+  if (numeros.length > 1) { partes.push(M.documentoAmbiguo); entendido = true; }
+  const doc = numeros.length === 1 ? numeros[0] : null;
+  // Sin «me llamo…» ni cédula al lado, una línea suelta solo es un nombre si se está pidiendo el nombre.
+  const puedeSerNombre = tieneMarcadorNombre(texto) || numeros.length > 0 || esperaba === "DATOS" || esperaba === "CORREGIR" || (esperaba === undefined && !inicio);
+  let leido = !puedeSerNombre || (sol.nombre && !corrige) ? null : extraerNombre(texto);
+  if (!sol.nombre && datos.nombreParcial && leido && leido.split(" ").length <= 2 && clave1(leido) !== clave1(datos.nombreParcial)) {
+    leido = extraerNombre(`${datos.nombreParcial} ${leido}`) ?? leido;
+  }
+  if (leido) delete datos.nombreParcial;
+  const pila = !sol.nombre && !leido && puedeSerNombre && !entendido ? extraerNombreDePila(texto) : null;
+  if (pila) { datos.nombreParcial = pila; if (esperaba === "DATOS") { partes.push(M.g.faltanApellidos(pila)); entendido = true; } }
+  const nombre = leido && leido !== sol.nombre ? leido : null;
+  if (doc || nombre) {
+    const habia = (doc && sol.documento) || (nombre && sol.nombre);
+    g.guardar({ ...(doc ? { documento: doc } : {}), ...(nombre ? { nombre } : {}) });
+    entendido = true;
+    if (paso === "FINAL") {
+      partes.push(M.datoCorregido);
+      acciones.push({ tipo: "alerta", codigo: "DATO_CORREGIDO", detalle: "El paciente corrigió la cédula o el nombre con la solicitud ya completa. Verificar los datos." });
+      return fin();
+    }
+    if (habia && esperaba !== "CONFIRMAR" && esperaba !== "CORREGIR") partes.push(M.datoCorregido);
+  }
+
+  // --- Solicitud ya registrada ---------------------------------------------------------------
+  if (paso === "FINAL") {
+    if (intencion === "CAMBIO") { acciones.push(ALERTA_CAMBIO_CITA); partes.push(M.cambioCita); }
+    else if (intencion === "HORARIOS") g.informarHorarios();
+    else if (intencion === "REQUISITOS") partes.push(M.g.requisitos);
+    else if (esperaba === "SERVICIO" || esperaba === "EPS") { if (datos.consulta) g.informarHorarios(); }
+    else if (!partes.length) partes.push(sol.eps === "OTRA" ? M.g.cierreOtraEps : M.solicitudCompleta);
+    return fin();
+  }
+
+  // --- Información: se responde sin crear la solicitud -----------------------------------------
+  const consulta = intencion === "HORARIOS" || datos.consulta === true;
+  if (consulta) {
+    datos.consulta = true;
+    if (!g.informarHorarios()) return fin();
+    if (eraCreada || datos.tema === "CITA") seguir();
+    else partes.push(g.preguntar("OFERTA"));
+    return fin();
+  }
+  if (intencion === "REQUISITOS") {
+    partes.push(M.g.requisitos);
+    if (eraCreada) seguir();
+    else partes.push(g.preguntar(datos.familia ? "OFERTA" : "INTENCION"));
+    return fin();
+  }
+  if (intencion === "ESTADO" && !eligioServicio && !doc && !nombre) {
+    if (!eraCreada) partes.push(M.g.estadoSinSolicitud, inicio || esperaba === "INTENCION" ? g.preguntar("INTENCION") : g.preguntar(esperaba ?? "INTENCION"));
+    else { if (g.siguiente() !== "NADA") partes.push(M.g.vasAsi); seguir(); }
+    return fin();
+  }
+  if (esperaba === "OFERTA") {
+    if (NIEGA.test(t)) { partes.push(M.g.sinProblema); datos.espera = "INTENCION"; return fin(); }
+    if (CONFIRMA.test(t) || /\b(quiero|solicitar|pedir|agendar)\b/.test(t)) { datos.tema = "CITA"; entendido = true; }
+    else if (cortesia) return fin();
+  }
+
+  if (intencion === "CAMBIO") {
+    entendido = true;
+    datos.tema = "CAMBIO";
+    if (!inicio) g.aceptar();
+    g.alertar(ALERTA_CAMBIO_CITA);
+    partes.push(M.cambioCita);
+  } else if (intencion === "CITA" || intencion === "TERAPIA") {
+    entendido = true;
+    datos.tema = "CITA";
+  }
+
+  // --- Confirmación --------------------------------------------------------------------------
+  if (esperaba === "CONFIRMAR" && CONFIRMA.test(t) && !doc && !nombre && !eps && !eligioServicio && edad === null) {
+    cerrar();
+    partes.push(hayIlegibles(ctx.documentos ?? []) ? M.g.registradaConIlegible : M.g.registrada);
+    return fin();
+  }
+  if (esperaba === "CONFIRMAR" && NIEGA.test(t) && !entendido) {
+    partes.push(g.preguntar("CORREGIR"));
+    return fin();
+  }
+  // --- Documentos que no tiene o que el equipo revisa ------------------------------------------
+  if (NO_TENGO.test(t)) {
+    const guia = /\borden\b/.test(t) ? M.faltaOrden : /\bhistoria\b/.test(t) ? M.faltaHistoria : /\bplan\b/.test(t) ? (datos.modo === "TERAPIA" ? M.faltaPlan : M.sinPlan) : null;
+    if (guia) {
+      partes.push(guia);
+      if (esperaba === "DOCS") return fin();
+      entendido = true;
+    }
+  }
+  if (esperaba === "DOCS") {
+    if (!pregunta && /^(listo|ya|eso es todo|ya envie todo|es todo)\b/.test(t)) {
+      entendido = true;
+      if (g.recoleccion().tipo === "EN_REVISION") datos.documentosRevisa = true;
+    }
+    if (ANUNCIA_ENVIO.test(t)) { partes.push(M.g.espero); return fin(); }
+  }
+
+  // --- Aceptación: siguió después del aviso con algo concreto -----------------------------------
+  if (!inicio && entendido) g.aceptar();
+
+  if (!entendido && !inicio) {
+    datos.fallos = (datos.fallos ?? 0) + 1;
+    partes.push(datos.fallos >= 2 ? M.g.noEntiendoPersona : M.g.noEntiendo);
+  } else datos.fallos = 0;
+  if (eligioServicio && datos.familia && !consulta && !FAMILIAS.some((f) => partes.join().includes(f.nombre))) partes.push(M.g.claro(familiaDe(datos.familia).nombre));
+  seguir();
+  return fin();
+}
+
+// ------------------------------------------------------------------ el OCR terminó de leer
+
+/** Respuesta única cuando ya no quedan documentos por leer. Vacía si no hay nada nuevo que decir. */
+export function despuesDeDocumentos(estado: Estado, ctx: Contexto): Resultado {
+  if (estado.paso !== "RECOLECTANDO" || (ctx.documentos ?? []).some((d) => d.estado === "PENDIENTE" || d.estado === "EN_PROCESO")) {
+    return { estado, respuestas: [], acciones: [] };
+  }
+  const g = crear(estado, ctx);
+  const tipos = new Set((ctx.documentos ?? []).filter((d) => d.estado === "COMPLETADO").map((d) => d.tipo_documento));
+  const nombres = [tipos.has("ORDEN") && "la orden médica", tipos.has("HISTORIA") && "la historia clínica", tipos.has("PLAN") && "el plan de tratamiento"].filter((x): x is string => !!x);
+  if (nombres.length) g.partes.push(M.g.recibi(enumerar(nombres)));
+  else if (tipos.size) g.partes.push(M.g.recibiOtro);
+  if (hayIlegibles(ctx.documentos ?? [])) g.partes.push(M.g.unaNoSeLee);
+  const { cierre } = g.avanzar();
+  const aviso = g.partes.filter(Boolean).join("\n\n");
+  // La misma respuesta dos veces seguidas (páginas que se leen una por una) no se repite.
+  if (aviso === g.datos.ultimoAvisoDocs) return { estado, respuestas: [], acciones: [] };
+  g.datos.ultimoAvisoDocs = aviso;
+  if (cierre) { g.datos.completa = true; delete g.datos.espera; }
+  return { estado: { paso: cierre ? "FINAL" : "RECOLECTANDO", datos: g.datos }, respuestas: aviso ? [aviso] : [], acciones: g.acciones };
+}

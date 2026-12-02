@@ -35,11 +35,16 @@ const PALABRAS_VACIAS = new Set([
   "entendido", "entiendo", "exacto", "correcto", "cierto", "jaja", "jajaja", "mmm", "ah", "eh", "uy", "listos",
   "tambien", "ademas", "siempre", "sufre", "padece", "estuvo", "fue", "va", "iba",
   "necesita", "necesitamos", "necesitan", "requiere", "requiero", "requerimos", "quiere", "queremos", "solicita",
+  // Servicios, días y quejas: nunca son un nombre.
+  "ortopedia", "fisiatria", "fonoaudiologia", "equipo", "interdisciplinario", "infiltraciones", "infiltracion", "respiratoria",
+  "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "manana", "horario", "horarios", "nunca", "responden",
+  "nadie", "primera", "vez", "cualquiera", "especialista", "especialistas", "modelo", "rehabilitacion",
   "presenta", "recibe", "debe", "lleva", "asiste", "esta", "estan", "ira",
 ]);
 // Partículas que van dentro de un nombre («María de los Ángeles»), nunca al principio ni al final.
 const CONECTORES = new Set(["de", "del", "la", "las", "los", "san"]);
-const SALUDO_INICIAL = /^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?)[\s,.!¡]*)+/u;
+// Palabras completas: «Diana» no empieza por el saludo «día».
+const SALUDO_INICIAL = /^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?)(?!\p{L})[\s,.!¡]*)+/u;
 // El paciente es un familiar de quien escribe: «mi hijo es Luis…», «mi mamá se llama Rosa…», «para mi papá Pedro…».
 const MARCADOR_FAMILIAR =
   /(?:para )?(?:mi|su) (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)\s*(?:es|se llama|:)?[\s,:]+(.+)/u;
@@ -168,6 +173,12 @@ export function extraerNombreDePila(texto: string): string | null {
   if (!m) return null;
   const ps = t.slice(t.length - m[1].length).split(/[\s,.!?¡¿]+/).filter(Boolean);
   return ps.length === 1 && esPalabraDeNombre(ps[0]) ? capitalizar(ps[0]) : null;
+}
+
+/** ¿El texto presenta un nombre («me llamo…», «mi hijo es…», «nombre:»)? */
+export function tieneMarcadorNombre(texto: string): boolean {
+  const c = clave(texto.normalize("NFC"));
+  return MARCADOR_FAMILIAR.test(c) || MARCADOR_NOMBRE.test(c);
 }
 
 export function esPalabraDeNombre(texto: string): boolean {

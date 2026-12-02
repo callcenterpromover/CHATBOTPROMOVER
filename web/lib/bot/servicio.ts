@@ -6,16 +6,16 @@ import { cargarCatalogo } from "@/lib/catalogo-agendas";
 import { crearClienteAdmin } from "@/lib/supabase/admin";
 import { enviar } from "./canal";
 import { botActivo } from "./estado";
+import { despuesDeDocumentos } from "./guiado";
 import { M } from "./mensajes";
-import { estadoRecoleccion, hayIlegibles, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
+import type { CampoLeido, DocumentoRecibido } from "./recoleccion";
 import { ESTADO_INICIAL, procesar, type Accion, type Canal, type Datos, type Entrada, type Estado, type Paso } from "./motor";
 
 const MAX_DOCUMENTOS_POR_SOLICITUD = 30;
+const COLUMNAS_SOLICITUD = "documento, nombre, eps, eps_texto, servicio_texto, servicio_cita_id, edad, historia_estado, ultima_asistencia, preferencia_horario";
 
 type Conversacion = { telefono: string; solicitud_id: string | null; paso: Paso; datos: Datos };
 
-/** Pasos del flujo corto: no usan el catálogo de Agendas (no se consulta). */
-const PASOS_SIN_CATALOGO: Paso[] = ["INICIO", "RECOLECTANDO", "FINAL"];
 /** La limpieza no necesita correr con cada mensaje: 1 de cada 20 basta y ahorra dos consultas. */
 const PROBABILIDAD_LIMPIEZA = 0.05;
 const MINUTOS_ENTRE_REENVIOS = 30;
@@ -130,7 +130,7 @@ export async function manejarEntrada(telefono: string, entrada: Entrada, canal: 
       db.from("campos_extraidos").select("campo, confianza, valor_ocr").eq("solicitud_id", conv.solicitud_id).in("campo", ["DOCUMENTO", "NOMBRE"]),
       db
         .from("solicitudes")
-        .select("documento, nombre, eps, eps_texto, servicio_texto, servicio_cita_id, edad, historia_estado")
+        .select(COLUMNAS_SOLICITUD)
         .eq("id", conv.solicitud_id)
         .maybeSingle(),
     ]);
@@ -139,9 +139,9 @@ export async function manejarEntrada(telefono: string, entrada: Entrada, canal: 
     solicitud = data;
   }
 
-  // El catálogo solo lo usa el flujo paso a paso (conversaciones antiguas). Sin catálogo (error de
-  // lectura) el bot sigue funcionando con servicio y horario en texto libre.
-  const catalogo = PASOS_SIN_CATALOGO.includes(estado.paso) ? null : await cargarCatalogo(db);
+  // Servicios y horarios del panel Agendas. Sin catálogo (error de lectura) el bot sigue funcionando
+  // con el servicio en texto libre y sin informar horarios.
+  const catalogo = await cargarCatalogo(db);
   const r = procesar(estado, entrada, { ahora: new Date().toISOString(), solicitud, catalogo, documentos, campos });
   const datos: Datos = { ...r.estado.datos, canal };
 
@@ -172,7 +172,7 @@ export async function manejarEntrada(telefono: string, entrada: Entrada, canal: 
 
 /**
  * Aviso al paciente después de que el worker lee un documento. Solo escribe si hay algo que
- * pedir (reenvío o páginas faltantes); no envía mensajes de "todo bien".
+ * pedir o confirmar.
  */
 export async function avisarDocumentoProcesado(trabajoId: number) {
   const db = crearClienteAdmin();
@@ -185,30 +185,38 @@ export async function avisarDocumentoProcesado(trabajoId: number) {
 
   const { data: conv } = await db
     .from("conversaciones")
-    .select("telefono, paso, datos")
+    .select("telefono, paso, datos, actualizado_en")
     .eq("solicitud_id", trabajo.solicitud_id)
-    .maybeSingle<Pick<Conversacion, "telefono" | "paso" | "datos">>();
+    .maybeSingle<Pick<Conversacion, "telefono" | "paso" | "datos"> & { actualizado_en: string }>();
   if (!conv) return "sin_conversacion";
 
   let texto: string | null = null;
-  // Flujo corto: si con este documento ya llegó todo, se le avisa al paciente y la conversación termina.
-  // También cuando el último documento leído salió ilegible: el aviso final ya pide reenviarlo.
+  // Conversación guiada: cuando ya no quedan documentos por leer, una sola respuesta con lo que se
+  // reconoció y el siguiente paso (o el resumen para confirmar).
   if (conv.paso === "RECOLECTANDO") {
-    const [{ data: s }, { data: docs }, { data: cs }] = await Promise.all([
-      db.from("solicitudes").select("documento, nombre").eq("id", trabajo.solicitud_id).maybeSingle(),
+    if (!(await botActivo(db))) return "bot_pausado";
+    const [{ data: s }, { data: docs }, { data: cs }, catalogo] = await Promise.all([
+      db.from("solicitudes").select(COLUMNAS_SOLICITUD).eq("id", trabajo.solicitud_id).maybeSingle(),
       db.from("trabajos_ocr").select("tipo_documento, estado").eq("solicitud_id", trabajo.solicitud_id),
       db.from("campos_extraidos").select("campo, confianza, valor_ocr").eq("solicitud_id", trabajo.solicitud_id).in("campo", ["DOCUMENTO", "NOMBRE"]),
+      cargarCatalogo(db),
     ]);
-    if (estadoRecoleccion(s ?? {}, (docs ?? []) as DocumentoRecibido[], (cs ?? []) as CampoLeido[]).tipo === "COMPLETA") {
-      // Solo si la conversación seguía recogiendo: si dos documentos terminan a la vez, avisa uno solo.
-      const { data: cerrada } = await db
+    const r = despuesDeDocumentos(
+      { paso: conv.paso, datos: conv.datos ?? {} },
+      { ahora: new Date().toISOString(), solicitud: s, catalogo, documentos: (docs ?? []) as DocumentoRecibido[], campos: (cs ?? []) as CampoLeido[] },
+    );
+    if (r.respuestas.length) {
+      // Si dos documentos terminan a la vez, o el paciente escribió mientras tanto, responde uno solo.
+      const { data: tomada } = await db
         .from("conversaciones")
-        .update({ paso: "FINAL", datos: { ...(conv.datos ?? {}), completa: true, recordado: new Date().toISOString() }, actualizado_en: new Date().toISOString() })
+        .update({ paso: r.estado.paso, datos: r.estado.datos, actualizado_en: new Date().toISOString() })
         .eq("solicitud_id", trabajo.solicitud_id)
-        .eq("paso", "RECOLECTANDO")
+        .eq("actualizado_en", conv.actualizado_en)
         .select("telefono");
-      if (!cerrada?.length) return "ya_avisado";
-      texto = hayIlegibles((docs ?? []) as DocumentoRecibido[]) ? M.recibidoTodoConIlegible : M.recibidoTodo;
+      if (!tomada?.length) return "ya_avisado";
+      await aplicar(db, r.acciones, trabajo.solicitud_id, conv.telefono, r.estado.datos);
+      if (r.acciones.length) await db.rpc("recalcular_estado", { p_id: trabajo.solicitud_id });
+      texto = r.respuestas[0];
     }
   }
   if (!texto && trabajo.estado === "REENVIO_REQUERIDO") {

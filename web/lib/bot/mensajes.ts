@@ -6,24 +6,10 @@ export const M = {
   // --- Flujo corto (2026-11-24): un solo saludo pide todo. ---
   // PRELIMINAR: la aceptación por continuar la conversación (Ley 1581 de 2012) requiere aprobación jurídica.
   saludo:
-    "Hola, te comunicas con PROMOVER Cali. 👋\n" +
-    "Para registrar tu solicitud de cita, envíanos por aquí:\n" +
-    "• Número de cédula del paciente\n" +
-    "• Nombre completo\n" +
-    "• Foto o PDF de la orden médica\n" +
-    "• Historia clínica completa\n" +
-    "Si ya estás en terapias, envía el plan de tratamiento en lugar de la orden y la historia.\n\n" +
+    "Hola, te comunicas con PROMOVER Cali. 👋 Te ayudo a solicitar tu cita.\n\n" +
     "Al continuar esta conversación aceptas el tratamiento de tus datos personales y de salud según la Ley 1581 de 2012. " +
     "Por este chat no se confirman citas: el equipo revisa tu solicitud y te contacta.",
-  faltan: (lista: string) => `Todavía nos falta ${lista}. Envíalo por aquí para completar tu solicitud.`,
   leyendo: "Estamos revisando los documentos que enviaste. Si falta algo, te escribimos.",
-  enRevision:
-    "Recibimos tus documentos y el equipo los está revisando. Si falta algo, te escribimos.",
-  enRevisionConDatos: (lista: string) =>
-    `Recibimos tus documentos y el equipo los está revisando. Mientras tanto, envíanos ${lista}.`,
-  recibidoTodo:
-    "Recibimos tus datos y documentos. El equipo de PROMOVER los revisa y te contacta para asignar la cita. " +
-    "Por este chat la cita no queda confirmada.",
   solicitudCompleta:
     "Tu solicitud está completa y el equipo la está revisando. Te contactamos para asignar la cita. " +
     "Si necesitas una solicitud distinta (otra orden), escribe *NUEVA*.",
@@ -151,10 +137,6 @@ export const M = {
     "Si prefieres empezar de cero, escribe *CANCELAR* y luego vuelve a escribirnos.",
   sinPlan:
     "Si no tienes el plan de tratamiento, envía la orden médica y la historia clínica en su lugar.",
-  recibidoTodoConIlegible:
-    "Recibimos tus datos y documentos. El equipo de PROMOVER los revisa y te contacta para asignar la cita. " +
-    "Si aún no reenviaste la foto que no pudimos leer, envíala de nuevo con buena luz; si ya lo hiciste, no hace falta nada más. " +
-    "Por este chat la cita no queda confirmada.",
   documentoExtra:
     "Recibimos el documento y lo agregamos a tu solicitud. Si es para una cita distinta (otra orden), escribe *NUEVA*.",
   cambioCita:
@@ -170,4 +152,58 @@ export const M = {
     "No logramos leer bien el documento. Envía una foto nueva, con buena luz, enfocada y con todos los bordes. Si tiene varias páginas, envíalas todas.",
   reenvioNoProcesable:
     "No pudimos abrir uno de los archivos. Envíalo de nuevo como foto (JPG o PNG) o como PDF sin contraseña.",
+
+  // --- Conversación guiada (2026-12-02). BORRADOR: textos pendientes de revisión de PROMOVER. ---
+  g: {
+    menu:
+      "¿En qué te ayudo? Responde con el número o escríbelo:\n1. Pedir una cita nueva\n2. Continuar mis terapias\n" +
+      "3. Conocer los horarios\n4. Cambiar o cancelar una cita\n5. Hablar con una persona",
+    claro: (servicio: string) => `Claro, te ayudo con ${servicio.charAt(0).toLowerCase() + servicio.slice(1)}.`,
+    servicio: (opciones: string[]) =>
+      "¿Qué servicio necesita el paciente? Responde con el número o escríbelo como aparece en la orden:\n" +
+      opciones.map((o, i) => `${i + 1}. ${o}`).join("\n"),
+    modo: (servicio: string) =>
+      `Para ${servicio.charAt(0).toLowerCase() + servicio.slice(1)}, ¿es la primera vez o ya vienes en terapias con nosotros?\n1. Es la primera vez\n2. Ya estoy en terapias`,
+    pedirDatos: (lista: string) => `¿Me escribes ${lista} del paciente?`,
+    faltanApellidos: (nombre: string) => `Gracias, ${nombre}. Me faltan los apellidos.`,
+    pedirDocumentos:
+      "Ahora envíame por aquí la foto o el PDF de la *orden médica* y de la *historia clínica completa*. Que se vean completas y con buena luz.",
+    pedirPlan: "Ahora envíame la foto o el PDF del *plan de tratamiento* que te dieron en las terapias.",
+    falta: (que: string) => `Falta ${que}. Envíala por aquí en foto o PDF.`,
+    documentosRevisa:
+      "Recibí documentos que el equipo debe revisar. Si te falta enviar la orden o la historia clínica, mándalas; si ya enviaste todo, escribe *LISTO*.",
+    documentoGuardado: "Ya tengo el documento que enviaste; lo leo cuando sigamos.",
+    espero: "Perfecto, quedo pendiente de tus documentos.",
+    recibi: (lista: string) => `Recibí ${lista}.`,
+    recibiOtro: "Recibí tu documento.",
+    unaNoSeLee: "Una de las fotos no se puede leer. Si no la has reenviado, envíala de nuevo con buena luz y enfocada.",
+    confirmar: (lineas: string) => `Esto es lo que tengo:\n${lineas}\n\n¿Está correcto? Responde *SÍ* o dime qué corrijo.`,
+    queCorrijo: "¿Qué dato corrijo? Escríbelo con el valor correcto, por ejemplo: «la cédula es 1000000020» o «la EPS es SOS».",
+    preferenciaAnotada: (p: string) => `Anotado: ${p.charAt(0).toLowerCase() + p.slice(1)}.`,
+    horarioNoDisponible: (servicio: string) => `En ese horario no se atiende ${servicio}.`,
+    horariosDeQue: "Con gusto te digo los horarios.",
+    horarios: (lista: { nombre: string; horarios: string[] }[]) =>
+      lista.map((x) => `*${x.nombre}* se atiende así:\n${x.horarios.map((h) => `• ${h}`).join("\n")}`).join("\n\n") +
+      "\nSon los horarios de atención; el equipo revisa la disponibilidad y asigna la cita.",
+    sinHorarios: (servicio: string) => `Los horarios de ${servicio.charAt(0).toLowerCase() + servicio.slice(1)} los confirma el equipo cuando te contacte.`,
+    oferta: "¿Quieres solicitar esta cita? Responde *SÍ* o *NO*.",
+    sinProblema: "Está bien. Si necesitas algo más, escríbeme.",
+    requisitos:
+      "Para una *cita nueva* necesito: cédula y nombre completo del paciente, su EPS, la orden médica y la historia clínica completa.\n" +
+      "Para *continuar terapias*: los mismos datos, la fecha de la última terapia y el plan de tratamiento.",
+    estadoSinSolicitud:
+      "Por este chat no veo las citas ya asignadas: el equipo te contacta por aquí. Si quieres que una persona lo revise, escribe *ASESOR*.",
+    vasAsi: "Tu solicitud está en proceso. Para seguir:",
+    menorEspecialista: (edad: number) =>
+      `En PROMOVER los especialistas no atienden a menores de ${edad} años, aunque tengan OPS. Acude a tu EPS para que te remitan a otra IPS. Si necesitas otro servicio, dime cuál.`,
+    especialistaRevisa: (servicio: string) => `Por este canal ${servicio} se programa para pacientes de SOS. Dejo tu solicitud para que el equipo la revise y te diga si te podemos atender.`,
+    cierreOtraEps: "Listo, ya tengo tus datos. Alguien del equipo revisa tu caso y te contacta por aquí.",
+    cambioListo: "Gracias, ya tengo los datos. El equipo te escribe por este chat para cambiar o cancelar la cita.",
+    noEntiendo: "Disculpa, no te entendí.",
+    noEntiendoPersona: "Disculpa, sigo sin entenderte. Si prefieres hablar con una persona, escribe *ASESOR*.",
+    registrada:
+      "¡Listo! Tu solicitud quedó registrada. El equipo revisa los documentos y te contacta por aquí para asignar la cita. Todavía no está confirmada.",
+    registradaConIlegible:
+      "¡Listo! Tu solicitud quedó registrada. Si aún no reenviaste la foto que no se pudo leer, mándala por aquí. El equipo te contacta para asignar la cita; todavía no está confirmada.",
+  },
 } as const;
