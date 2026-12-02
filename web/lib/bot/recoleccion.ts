@@ -129,11 +129,16 @@ export function extraerNombre(texto: string): string | null {
   return null;
 }
 
-/** El trozo es únicamente un nombre (quitando saludo inicial y cédula), o null. */
+/** ¿Es una sola palabra que puede ser un nombre de pila («Juan»)? */
+export function esPalabraDeNombre(texto: string): boolean {
+  return PALABRA_NOMBRE.test(texto) && texto.length >= 2 && !PALABRAS_VACIAS.has(clave(texto)) && !CONECTORES.has(clave(texto));
+}
+
+/** El trozo es únicamente un nombre (quitando saludo inicial, cédula y títulos como «Sr.»), o null. */
 function soloNombre(trozo: string): string | null {
   const sinSaludo = trozo.slice(clave(trozo).match(SALUDO_INICIAL)?.[0].length ?? 0);
   const sinCedula = sinSaludo.replace(
-    /(?<!\p{L})(?:c\.?\s?c|cedula|cédula|t\.?\s?i|r\.?\s?c|c\.?\s?e|tarjeta de identidad|registro civil)(?!\p{L})\.?:?/giu,
+    /(?<!\p{L})(?:c\.?\s?c|cedula|cédula|t\.?\s?i|r\.?\s?c|c\.?\s?e|tarjeta de identidad|registro civil|sr|sra|srta|señor|señora|senor|senora|don|doña|dona|dr|dra)(?!\p{L})\.?:?/giu,
     " ",
   );
   const ps = palabras(sinCedula);

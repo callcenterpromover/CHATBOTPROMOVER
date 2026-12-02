@@ -158,7 +158,9 @@ export const M = {
     "Recibimos tus datos y documentos. El equipo de PROMOVER los revisa y te contacta para asignar la cita. " +
     "Si aún no reenviaste la foto que no pudimos leer, envíala de nuevo con buena luz; si ya lo hiciste, no hace falta nada más. " +
     "Por este chat la cita no queda confirmada.",
-  datoCorregido: "Listo, actualizamos el dato.",
+  documentoExtra:
+    "Recibimos el documento y lo agregamos a tu solicitud. Si es para una cita distinta (otra orden), escribe *NUEVA*.",
+  datoCorregido:"Listo, actualizamos el dato.",
   documentoAmbiguo:
     "Vemos más de un número de documento. ¿Cuál es el del paciente (quien va a la cita)? Escríbelo solo, sin puntos.",
 

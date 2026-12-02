@@ -8,7 +8,7 @@
 import { franjasPara, opcionesPaciente, serviciosPara, type Catalogo, type ServicioCita } from "../horarios";
 import { claseServicio, diasDesde, DIAS_MAX_INASISTENCIA, interpretarUltimaAsistencia, requiereHistoria, requiereOps } from "./flujo";
 import { M } from "./mensajes";
-import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, extraerDocumentos, extraerNombre, hayIlegibles, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
+import { MINUTOS_ESPERA, enumerar, esPreguntaDeEstado, estadoRecoleccion, esPalabraDeNombre, extraerDocumentos, extraerNombre, hayIlegibles, minutosDesde, type CampoLeido, type DocumentoRecibido } from "./recoleccion";
 
 export type Canal = "whatsapp";
 
@@ -57,6 +57,9 @@ export type Datos = {
   avisoUrgencia?: string; // último aviso de urgencias enviado (no se repite en 30 min)
   avisoFormato?: string; // último aviso de «solo texto, fotos y PDF» (no se repite en 30 min)
   avisoReenvio?: string; // último pedido de reenviar un documento ilegible (lo escribe servicio.ts)
+  recordatorios?: number; // flujo corto: cuántas veces se le dijo lo que falta (tope MAX_RECORDATORIOS)
+  nombreParcial?: string; // una sola palabra de nombre («Juan»): se une al apellido del mensaje siguiente
+  avisoDocumentoExtra?: string; // último aviso por un documento enviado con la solicitud ya completa
   avisoSinDocumento?: string; // última orientación por «no tengo la orden/historia/plan» (no se repite en 30 min)
   avisoPersona?: string; // última respuesta a «quiero hablar con un asesor» (no se repite en 30 min)
   // Lo que el paciente mandó en el primer mensaje, antes de leer el aviso de tratamiento de datos.
@@ -134,14 +137,20 @@ const NO_TENGO = /\bno (la |lo |las |los )?tengo\b|\bno tengo (orden|ops|plan|hi
 // Pedir una persona (flujo corto). Más estricto que la regla del flujo por pasos: «para otra persona» no cuenta.
 const PIDE_PERSONA = /\b(asesor|asesora|humano|agente|operador|operadora|hablar con (alguien|una persona))\b/;
 // El paciente corrige un dato que ya dio.
-const CORRIGE = /\b(perdon|disculpa|disculpe|me equivoque|equivocad[oa]|corrijo|correccion|corregir|corrige|error|la correcta|el correcto|en realidad|no es ese|esta mal|era mal)\b/;
+const MAX_RECORDATORIOS = 3;
+/** Primera palabra sin tildes ni mayúsculas, para comparar nombres. */
+const clave1 = (nombre: string) => normalizar(nombre).split(" ")[0];
+const CORRIGE = /\bsino\b|\bno es \d|\b(perdon|disculpa|disculpe|me equivoque|equivocad[oa]|corrijo|correccion|corregir|corrige|error|la correcta|el correcto|en realidad|no es ese|esta mal|era mal)\b/;
 
 /** Urgencia de verdad: «es urgente», «una emergencia». «Me dieron la orden en urgencias» (el servicio) no cuenta. */
 export function esUrgencia(t: string): boolean {
   return /\b(urgente|urgentes|urgentemente|urgencia|emergencia)\b/.test(t);
 }
 
-const CANCELAR = /^(cancelar|ya no|no quiero continuar|desisto)$/;
+// Desistir: la palabra sola o una frase clara («ya no quiero la cita», «desisto de la cita», «cancelen
+// la solicitud»). «Ya no me duele tanto» no cuenta.
+const CANCELAR =
+  /^(cancelar|cancela|cancelo|cancelen|ya no|desisto|no quiero continuar)$|\bdesisto\b|\b(cancelar|cancela|cancelo|cancelen|anular|anulen)( la| mi)? (cita|solicitud)\b|\bya no (quiero|necesito|requiero|voy a necesitar)( la| una| mi)? (cita|solicitud|terapia|terapias)\b|\bno (quiero|necesito) (continuar|seguir)\b/;
 // Respuesta negativa al aviso de tratamiento de datos (antes de que exista la solicitud).
 const RECHAZO = /^(no|n|no acepto|no autorizo|no gracias|no quiero|no estoy de acuerdo)$/;
 const ALERTA_DESISTE: Accion = { tipo: "alerta", codigo: "PACIENTE_DESISTE", detalle: "El paciente escribió que no desea continuar. Confirmar y cerrar la solicitud con el motivo «El paciente desistió»." };
@@ -346,10 +355,14 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
   // la conversación queda terminada; si vuelve a escribir (o pregunta por su proceso pasada la media
   // hora del saludo), se le responde una sola vez con lo que falta.
   // Cada mensaje enviado cuenta para el límite mensual: el mismo aviso no se repite en media hora.
-  const avisar = (clave: "avisoUrgencia" | "avisoFormato" | "avisoPersona" | "avisoSinDocumento", texto: string) => {
-    if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return;
+  const avisar = (
+    clave: "avisoUrgencia" | "avisoFormato" | "avisoPersona" | "avisoSinDocumento" | "avisoDocumentoExtra",
+    texto: string,
+  ): boolean => {
+    if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return false;
     datos[clave] = ctx.ahora;
     respuestas.push(texto);
+    return true;
   };
   const silencio = minutosDesde(datos.ultimaEntrada ?? datos.inicio, ctx.ahora);
   const tocaResponder = (texto: string | null) =>
@@ -372,7 +385,12 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     datos.ultimaEntrada = ctx.ahora;
     if (entrada.tipo === "media") {
       acciones.push({ tipo: "encolar", mediaId: entrada.mediaId, tipoDocumento: "DESCONOCIDO" });
-      return fin(); // queda en la solicitud, sin respuesta
+      // Queda en la solicitud. Si llega después de media hora sin escribir (no son páginas que se seguían
+      // subiendo), puede ser una orden nueva: se avisa al equipo y al paciente.
+      if (silencio >= MINUTOS_ESPERA && avisar("avisoDocumentoExtra", M.documentoExtra)) {
+        acciones.push({ tipo: "alerta", codigo: "DOCUMENTO_DESPUES_DE_COMPLETA", detalle: "El paciente envió otro documento con la solicitud ya completa. Revisar si es para otra cita (otra orden)." });
+      }
+      return fin();
     }
     if (esUrgencia(t)) {
       acciones.push({ tipo: "alerta", codigo: "POSIBLE_URGENCIA", detalle: "El paciente mencionó una urgencia o emergencia. El bot le indicó acudir a urgencias o llamar al 123. Contactarlo según el protocolo institucional." });
@@ -449,10 +467,19 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       }
       // Un dato ya guardado solo se reemplaza si el paciente dice que lo corrige («perdón, la cédula es…»).
       const corrige = CORRIGE.test(t);
-      const docs = sol.documento && !corrige ? [] : extraerDocumentos(entrada.texto);
+      let docs = sol.documento && !corrige ? [] : extraerDocumentos(entrada.texto);
+      // «No es 1000000070 sino 1000000071»: el número que ya estaba es el que se corrige.
+      if (corrige && sol.documento) docs = docs.filter((d) => d !== sol.documento);
       if (docs.length > 1) respuestas.push(M.documentoAmbiguo);
-      const doc = docs.length === 1 && docs[0] !== sol.documento ? docs[0] : null;
-      const leido = sol.nombre && !corrige ? null : extraerNombre(entrada.texto);
+      const doc = docs.length === 1 ? docs[0] : null;
+      let leido = sol.nombre && !corrige ? null : extraerNombre(entrada.texto);
+      // Nombre partido en dos mensajes («Juan» y luego «Prueba Gómez»): se unen.
+      const parcial = datos.nombreParcial;
+      delete datos.nombreParcial;
+      if (!sol.nombre && parcial && (!leido || (leido.split(" ").length <= 2 && clave1(leido) !== clave1(parcial)))) {
+        leido = extraerNombre(`${parcial} ${entrada.texto.trim()}`) ?? leido;
+      }
+      if (!sol.nombre && !leido && esPalabraDeNombre(entrada.texto.trim())) datos.nombreParcial = entrada.texto.trim();
       const nombre = leido && leido !== sol.nombre ? leido : null;
       if (corrige && ((doc && sol.documento) || (nombre && sol.nombre))) respuestas.push(M.datoCorregido);
       if (doc || nombre) act({ ...(doc ? { documento: doc } : {}), ...(nombre ? { nombre } : {}) });
@@ -468,8 +495,10 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       respuestas.push(hayIlegibles(ctx.documentos ?? []) ? M.recibidoTodoConIlegible : M.recibidoTodo);
       return fin();
     }
-    if (responder) {
+    // Tope de recordatorios por solicitud: cada uno gasta del cupo mensual y repetir la misma lista no ayuda.
+    if (responder && (datos.recordatorios ?? 0) < MAX_RECORDATORIOS) {
       datos.recordado = ctx.ahora;
+      datos.recordatorios = (datos.recordatorios ?? 0) + 1;
       respuestas.push(
         estado.tipo === "LEYENDO"
           ? M.leyendo

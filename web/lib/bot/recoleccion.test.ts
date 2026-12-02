@@ -54,6 +54,8 @@ describe("datos escritos por el paciente", () => {
     ["Me llamo John Prueba Smith, pasaporte AB1234567", "John Prueba Smith"],
     ["Ahora mi hijo: Mateo Prueba Ramos TI 1100000057", "Mateo Prueba Ramos"],
     ["Perdón, me equivoqué, la cédula es 1000000051", null],
+    ["C.C.1.000.000.072 Sr. Carlos Prueba Mesa", "Carlos Prueba Mesa"],
+    ["Doña Rosa Prueba Vega", "Rosa Prueba Vega"],
   ])("nombre en «%s»", (texto, esperado) => expect(extraerNombre(texto)).toBe(esperado));
 });
 

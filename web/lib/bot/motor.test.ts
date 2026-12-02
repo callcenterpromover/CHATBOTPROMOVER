@@ -501,6 +501,50 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     expect(procesar(recolectando(3, { solicitudCreada: true }), texto("1000000099"), base).acciones).toEqual([]);
   });
 
+  it("frases claras de desistir cancelan; «ya no me duele» no", () => {
+    for (const frase of ["ya no quiero la cita, gracias", "Desisto de la cita", "cancelen la solicitud", "ya no necesito la terapia"]) {
+      const r = procesar(recolectando(3, { solicitudCreada: true }), texto(frase), ctx());
+      expect(r.respuestas, frase).toEqual([M.cancelada]);
+    }
+    expect(procesar(recolectando(3, { solicitudCreada: true }), texto("ya no me duele tanto pero necesito la terapia"), ctx()).respuestas).toEqual([]);
+  });
+
+  it("une un nombre de pila suelto con los apellidos del mensaje siguiente", () => {
+    const r1 = procesar(recolectando(1, { solicitudCreada: true }), texto("Juan"), ctx());
+    expect(r1.acciones).toEqual([]);
+    const r2 = procesar(r1.estado, texto("Prueba Gómez"), ctx());
+    expect(r2.acciones).toEqual([{ tipo: "actualizar", campos: { nombre: "Juan Prueba Gómez" } }]);
+    const r3 = procesar(r1.estado, texto("Juan Prueba Gómez"), ctx());
+    expect(r3.acciones).toEqual([{ tipo: "actualizar", campos: { nombre: "Juan Prueba Gómez" } }]);
+  });
+
+  it("«no es X sino Y» corrige la cédula", () => {
+    const r = procesar(recolectando(3, { solicitudCreada: true }), texto("No es 1000000070 sino 1000000071"), ctx({ documento: "1000000070" }));
+    expect(r.acciones).toEqual([{ tipo: "actualizar", campos: { documento: "1000000071" } }]);
+    expect(r.respuestas).toEqual([M.datoCorregido]);
+  });
+
+  it("un documento que llega mucho después de completar avisa al equipo y al paciente", () => {
+    const hace = (min: number) => new Date(new Date(AHORA).getTime() - min * 60_000).toISOString();
+    const final: Estado = { paso: "FINAL", datos: { inicio: hace(300), solicitudCreada: true, completa: true, recordado: hace(298), ultimaEntrada: hace(298) } };
+    const r = procesar(final, media("m5"), ctx());
+    expect(r.respuestas).toEqual([M.documentoExtra]);
+    expect(r.acciones.some((a) => a.tipo === "alerta" && a.codigo === "DOCUMENTO_DESPUES_DE_COMPLETA")).toBe(true);
+    expect(procesar(r.estado, media("m6"), ctx()).respuestas).toEqual([]);
+  });
+
+  it("no repite lo que falta más de 3 veces por solicitud", () => {
+    let estado = recolectando(0, { solicitudCreada: true });
+    const enviados: string[] = [];
+    for (let i = 1; i <= 5; i++) {
+      const ahora = new Date(new Date(AHORA).getTime() + i * 31 * 60_000).toISOString();
+      const r = procesar(estado, texto("hola"), { ahora, solicitud: null });
+      enviados.push(...r.respuestas);
+      estado = r.estado;
+    }
+    expect(enviados).toHaveLength(3);
+  });
+
   it("«en urgencias» (el servicio) no es una urgencia", () => {
     const r = procesar(recolectando(3, { solicitudCreada: true }), texto("Me dieron la orden en urgencias la semana pasada"), ctx());
     expect(r.respuestas).toEqual([]);
