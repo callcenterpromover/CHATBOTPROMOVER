@@ -422,7 +422,7 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     const r1 = procesar(ESTADO_INICIAL, texto("hola, me comunica con un asesor"), ctx());
     expect(r1.respuestas).toEqual([M.saludo, M.persona]);
     expect(r1.acciones).toEqual([]);
-    const r2 = procesar(r1.estado, texto("ok"), ctx());
+    const r2 = procesar(r1.estado, texto("sí, sigo"), ctx());
     expect(r2.acciones.filter((a) => a.tipo === "alerta").map((a) => (a as { codigo: string }).codigo)).toEqual(["SOLICITA_PERSONA"]);
     expect(r2.respuestas).toEqual([]);
   });
@@ -606,6 +606,43 @@ describe("flujo corto: un saludo y el paciente envía todo", () => {
     const inicio = procesar(ESTADO_INICIAL, texto("Hola, tengo Sura"), ctx());
     expect(inicio.respuestas).toEqual([M.saludo, M.epsFueraDeAlcance]);
     expect(procesar(inicio.estado, texto("ok sigo"), ctx()).acciones).toContainEqual({ tipo: "actualizar", campos: { eps: "OTRA", eps_texto: "Sura" } });
+  });
+
+  it("«Nueva EPS» es una EPS, no el comando NUEVA", () => {
+    const r = procesar(recolectando(2, { solicitudCreada: true }), texto("Nueva EPS"), ctx({ documento: "1" }));
+    expect(r.respuestas).toEqual([M.epsFueraDeAlcance]);
+    const final: Estado = { paso: "FINAL", datos: { inicio: AHORA, solicitudCreada: true, completa: true, recordado: AHORA, ultimaEntrada: AHORA } };
+    const f = procesar(final, texto("Nueva EPS"), ctx());
+    expect(f.acciones.some((a) => a.tipo === "nuevaSolicitud")).toBe(false);
+    expect(f.respuestas).toEqual([M.epsFueraDeAlcance]);
+  });
+
+  it("«No quiero seguir, pásame con un asesor» pide una persona, no cancela", () => {
+    const r = procesar(recolectando(2, { solicitudCreada: true }), texto("No quiero seguir, pásame con un asesor"), ctx());
+    expect(r.respuestas).toEqual([M.persona]);
+    expect(r.estado.paso).toBe("RECOLECTANDO");
+  });
+
+  it("«Ya no, cancelar» cancela aunque venga separado por comas", () => {
+    const r = procesar(recolectando(1, {}), texto("Ya no, cancelar"), ctx());
+    expect(r.respuestas).toEqual([M.cancelada]);
+    expect(r.acciones).toEqual([]);
+    const c = procesar(recolectando(1, { solicitudCreada: true }), texto("ya no, cancelar"), ctx());
+    expect(c.acciones.some((a) => a.tipo === "alerta" && a.codigo === "PACIENTE_DESISTE")).toBe(true);
+  });
+
+  it("la EPS de la clínica o la EPS anterior no cuentan como la del paciente", () => {
+    for (const frase of ["Me atendieron en la clínica Sura, la orden es de allá", "Antes tenía Sanitas pero me pasé"]) {
+      const r = procesar(recolectando(2, { solicitudCreada: true }), texto(frase), ctx());
+      expect(r.respuestas, frase).toEqual([]);
+      expect(r.acciones.some((a) => a.tipo === "alerta"), frase).toBe(false);
+    }
+  });
+
+  it("«Ok, gracias» después del saludo no crea la solicitud", () => {
+    const r = procesar(recolectando(1, {}), texto("Ok, gracias"), ctx());
+    expect(r.acciones).toEqual([]);
+    expect(r.estado.datos.solicitudCreada).toBeUndefined();
   });
 
   it("«gracias», «ok» o un emoji no reciben respuesta (ni saludo nuevo ni estado)", () => {

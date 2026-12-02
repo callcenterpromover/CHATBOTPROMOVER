@@ -61,6 +61,9 @@ describe("datos escritos por el paciente", () => {
     ["Mi mamá se llama Rosa Prueba Vega", "Rosa Prueba Vega"],
     ["Laura Prueba Gómez 😊 cc 1000000132", "Laura Prueba Gómez"],
     ["Mi hijo también necesita: Sara Prueba", "Sara Prueba"],
+    ["Mi papá Pedro Prueba Lasso necesita terapia, cc 1000000153", "Pedro Prueba Lasso"],
+    ["La cita de fisioterapia es para Juan Prueba Ríos cc 1000000154", "Juan Prueba Ríos"],
+    ["Es para mi abuela, Rosa Prueba Vega, cc 1000000155", "Rosa Prueba Vega"],
   ])("nombre en «%s»", (texto, esperado) => expect(extraerNombre(texto)).toBe(esperado));
 });
 

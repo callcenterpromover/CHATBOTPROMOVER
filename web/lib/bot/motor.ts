@@ -156,7 +156,8 @@ const PARA_PACIENTE =
 const OTRO_PACIENTE =
   /\b(tambien|ademas)\b.*\b(mi|su) (hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe|familiar)\b|\b(mi|su) (hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)\b.*\b(tambien|ademas)\b|\botra (cita|solicitud) para\b|\botro paciente\b|\botra persona\b/;
 // Pide una solicitud nueva: «NUEVA», «nueva solicitud por favor…», «otra solicitud».
-const ES_NUEVA = /^nueva\b|\bnueva solicitud\b|\botra solicitud\b/;
+// «Nueva EPS» es el nombre de una EPS, no el comando.
+const ES_NUEVA = /^nueva\b(?! eps)|\bnueva solicitud\b|\botra solicitud\b/;
 // Anuncia que va a enviar algo («aquí va la orden»): no se le recuerda lo que falta en ese momento.
 const ANUNCIA_ENVIO =
   /\b(aqui va|ahi va|aqui van|ahi van|te envio|les envio|le envio|te mando|les mando|le mando|adjunto|ya (la|lo|las|los) (mando|envio)|enseguida (la|lo|las|los) (mando|envio))\b/;
@@ -171,7 +172,14 @@ const CANCELAR_FRASE =
   /^(cancelar|cancela|cancelo|cancelen|ya no|desisto|no quiero continuar)$|\bdesisto\b|\b(cancelar|cancela|cancelo|cancelen|anular|anulen)( la| mi)? (cita|solicitud)\b|\bya no (quiero|necesito|requiero|voy a necesitar)( la| una| mi)? (cita|solicitud|terapia|terapias)\b|\bno (quiero|necesito) (continuar|seguir)( con (la|el|mi) (solicitud|proceso|cita|tramite))?$/;
 // Si la frase sigue con otra cosa («…y pedir otra», «…les mando la nueva») no es desistir.
 const SIGUE = /\b(y pedir|pedir otra|otra cita|les mando|les envio|te mando|te envio|la nueva|el nuevo|nueva orden)\b/;
-const CANCELAR = { test: (t: string) => CANCELAR_FRASE.test(t) && !SIGUE.test(t) && !CAMBIO_CITA.test(t) };
+// La frase puede venir sola o como un trozo entre comas («Ya no, cancelar»).
+const CANCELAR = {
+  test: (t: string) =>
+    [t, ...t.split(/[,;]/).map((p) => p.trim())].some((p) => CANCELAR_FRASE.test(p)) &&
+    !SIGUE.test(t) &&
+    !CAMBIO_CITA.test(t) &&
+    !PIDE_PERSONA.test(t), // «No quiero seguir, pásame con un asesor»: pide una persona, no desiste
+};
 // Respuesta negativa al aviso de tratamiento de datos (antes de que exista la solicitud).
 const RECHAZO = /^(no|n|no acepto|no autorizo|no gracias|no quiero|no estoy de acuerdo)$/;
 const ALERTA_DESISTE: Accion = { tipo: "alerta", codigo: "PACIENTE_DESISTE", detalle: "El paciente escribió que no desea continuar. Confirmar y cerrar la solicitud con el motivo «El paciente desistió»." };
@@ -185,7 +193,16 @@ const EPS_OTRAS: [RegExp, string][] = [
 ];
 function epsNoAtendida(t: string): string | null {
   if (/\b(salud total|sos|servicio occidental)\b/.test(t)) return null;
-  return EPS_OTRAS.find(([re]) => re.test(t))?.[1] ?? null;
+  // «Antes tenía Sanitas, me pasé»: no es la EPS actual.
+  if (/\b(antes|anterior|me pase|me cambie|me cambiaron|ya no tengo|cambie de)\b/.test(t)) return null;
+  for (const [re, nombre] of EPS_OTRAS) {
+    const m = re.exec(t);
+    // «La clínica Sura», «IPS Sanitas»: es el lugar donde lo atendieron, no su EPS.
+    if (m && !/\b(clinica|ips|hospital|centro|sede|laboratorio|consultorio|drogueria|farmacia)( \w+)?\s*$/.test(t.slice(0, m.index))) {
+      return nombre;
+    }
+  }
+  return null;
 }
 // Mensaje que solo agradece o confirma («gracias», «ok», un emoji): no pide respuesta.
 function esCortesia(t: string): boolean {
@@ -453,6 +470,14 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
     }
     if (CAMBIO_CITA.test(t)) return cambioCita();
     if (CANCELAR.test(t)) return desistir();
+    // Con la solicitud completa dice que su EPS no es Salud Total ni SOS: se registra y se avisa.
+    const epsOtra = epsNoAtendida(t);
+    if (epsOtra && sol.eps !== "OTRA") {
+      act({ eps: "OTRA", eps_texto: epsOtra });
+      acciones.push(ALERTA_EPS);
+      avisar("avisoEps", M.epsFueraDeAlcance);
+      return fin();
+    }
     if (ES_NUEVA.test(t)) {
       acciones.push({ tipo: "nuevaSolicitud" });
       datos = { inicio: ctx.ahora, canal: datos.canal };
@@ -502,6 +527,9 @@ export function procesar(estado: Estado, entrada: Entrada, ctx: Contexto): Resul
       respuestas.push(CANCELAR.test(t0) ? M.cancelada : M.consentimientoRechazado);
       return { estado: ESTADO_INICIAL, respuestas, acciones: [] };
     }
+    // «Ok, gracias» después del saludo (p. ej. tras preguntar si atienden su EPS) no es aceptación:
+    // no se crea una solicitud vacía. Se crea cuando envíe datos o documentos.
+    if (!datos.solicitudCreada && entrada.tipo === "texto" && esCortesia(t0)) return fin();
     if (!datos.solicitudCreada && entrada.tipo !== "otro") {
       acciones.push({ tipo: "crearSolicitud" });
       datos.solicitudCreada = true;

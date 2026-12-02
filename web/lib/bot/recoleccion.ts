@@ -34,14 +34,16 @@ const PALABRAS_VACIAS = new Set([
   "bueno", "buena", "okey", "oki", "dale", "saludos", "bendiciones", "amen", "ola", "holi", "holis", "igualmente",
   "entendido", "entiendo", "exacto", "correcto", "cierto", "jaja", "jajaja", "mmm", "ah", "eh", "uy", "listos",
   "tambien", "ademas", "siempre", "sufre", "padece", "estuvo", "fue", "va", "iba",
+  "necesita", "necesitamos", "necesitan", "requiere", "requiero", "requerimos", "quiere", "queremos", "solicita",
+  "presenta", "recibe", "debe", "lleva", "asiste", "esta", "estan", "ira",
 ]);
 // Partículas que van dentro de un nombre («María de los Ángeles»), nunca al principio ni al final.
 const CONECTORES = new Set(["de", "del", "la", "las", "los", "san"]);
 const SALUDO_INICIAL = /^(?:(?:hola|buenas|buenos|buen|dias?|tardes?|noches?)[\s,.!¡]*)+/u;
 // El paciente es un familiar de quien escribe: «mi hijo es Luis…», «mi mamá se llama Rosa…», «para mi papá Pedro…».
 const MARCADOR_FAMILIAR =
-  /(?:para )?(?:mi|su) (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)\s*(?:es|se llama|:)?\s+(.+)/u;
-const MARCADOR_NOMBRE = /(?:me llamo|se llama|la cita de|my name is|(?:esta|era) mal\W+(?:es|son)|para mi (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
+  /(?:para )?(?:mi|su) (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)\s*(?:es|se llama|:)?[\s,:]+(.+)/u;
+const MARCADOR_NOMBRE = /(?:me llamo|se llama|la cita de|es para|my name is|(?:esta|era) mal\W+(?:es|son)|para mi (?:hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)|(?:mi|su) nombre(?: completo)? es|nombre(?: completo)?(?: del paciente)?\s*(?:es|[:=])|el paciente es|paciente\s*[:=]|soy)\s+(.+)/u;
 
 const sinTildes = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "");
 const clave = (p: string) => sinTildes(p).toLowerCase();
@@ -119,12 +121,19 @@ export function extraerNombre(texto: string): string | null {
     if (n) return n;
   }
   for (const linea of lineas) {
-    const m = clave(linea).match(MARCADOR_NOMBRE);
-    if (m) {
+    // Se prueban todos los marcadores de la línea: en «La cita de fisioterapia es para Juan…» el
+    // primero («la cita de») no trae nombre y el segundo («es para») sí.
+    const c = clave(linea);
+    let desde = 0;
+    let hubo = false;
+    for (let m = MARCADOR_NOMBRE.exec(c); m; m = MARCADOR_NOMBRE.exec(c.slice(desde))) {
+      hubo = true;
       const n = nombreTras(linea, m[1]);
       if (n) return n;
-      continue;
+      desde += m.index + 1;
     }
+    // Si ningún marcador trajo un nombre, se prueba la línea sin marcador («Es para mi abuela, Rosa Prueba Vega»).
+    if (hubo && !/[,:]/.test(linea)) continue;
     if (/[?¿]/.test(linea)) continue;
     // La línea completa o, si trae comas o dos puntos («Pedro Prueba, 1000000033, terapia física»;
     // «Ahora mi hijo: Mateo Prueba Ramos TI …»), cada trozo.
