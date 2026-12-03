@@ -99,13 +99,15 @@ _TIPOS = [
     # Encabezados propios de la historia: pesan más que las órdenes y remisiones que la historia
     # menciona en su plan («se genera direccionamiento», «orden médica»).
     ("HISTORIA", r"HISTORIA CLINICA|EPICRISIS|MOTIVO DE CONSULTA|ENFERMEDAD ACTUAL|ANALISIS Y PLAN"
-                 r"|REVISION POR SISTEMAS"),
+                 r"|REVISION POR SISTEMAS|APARTES TOMADOS|COPIA DE LA HISTORIA"),
     # El direccionamiento de Salud Total se maneja como ORDEN (decisión de PROMOVER, 2026-11).
     ("ORDEN", r"DIRECCIONAMIENTO|DIRECCIONADO|CONSULTAS PARAMEDICAS"),
     ("AUTORIZACION", r"AUTORIZACION DE SERVICIOS|SERVICIOS AUTORIZADOS|NUMERO AUTORIZACION"
                      r"|ENTIDAD RESPONSABLE (?:DEL? )?PAGO"),
     ("ORDEN", r"SOLICITUDES EXTERNAS|SOLICITUD MEDICA|NUMERO DE ORDEN|ORDEN MEDICA|FORMULA MEDICA"
-              r"|PRESTACION DENOMINACION|PENDIENTES AUTORIZACION|SERVICIOS A CARGO DE LA EPS"),
+              r"|PRESTACION DENOMINACION|PENDIENTES AUTORIZACION|SERVICIOS A CARGO DE LA EPS"
+              # Órdenes de clínicas (p. ej. Nuestra Señora de los Remedios): firma «Médico que ordena».
+              r"|MEDICO QUE ORDENA|CONSECUTIVO:? ?OR-? ?\d"),
     ("HISTORIA", r"HISTORIA CLINICA|EPICRISIS|ANAMNESIS|ENFERMEDAD ACTUAL|EVOLUCION MEDICA"
                  r"|MOTIVO DE CONSULTA|REVISION POR SISTEMAS|EXAMEN FISICO|ANTECEDENTES"
                  r"|IMPRESION DIAGNOSTICA|ANALISIS Y PLAN"),
@@ -209,7 +211,7 @@ def extraer(texto: str) -> Extraccion:
             break
 
     for m in re.finditer(
-        r"(?:NOMBRE DEL PACIENTE|NOMBRE PACIENTE|PACIENTE|NOMBRES? Y APELLIDOS|NOMBRE COMPLETO|NOMBRES?)"
+        r"(?:NOMBRE DEL PACIENTE|NOMBRE PACIENTE|PAC[IL1]ENTE|NOMBRES? Y APELLIDOS|NOMBRE COMPLETO|NOMBRES?)"
         r"\s*[:\-]\s*([A-ZÑ ]{5,60})", t
     ):
         # «NOMBRE: <prestador>, HABILITACION: 7600…» es el nombre de la IPS, no del paciente.
@@ -256,6 +258,8 @@ def extraer(texto: str) -> Extraccion:
         if re.search(r"\b(?:POR|DE|DEL|EN|Y)$", servicio) and m[2]:
             servicio = f"{servicio} {m[2].strip(' .-—|')}".strip()
         # Lo que sigue a la cantidad no es el servicio («TERAPIA FISICA INTEGRAL 10 SE ENVIA NUEVAMENTE…»).
+        # Las columnas de la tabla que siguen a la descripción tampoco («… FRECUENCIA: CADA 24 HORAS 20»).
+        servicio = re.sub(r"\s+(?:FRECUENCIA|CANTIDAD|ESPECIFICACION\w*|CADA \d)\b.*$", "", servicio)
         servicio = re.sub(r"\s+\d{1,3}\s+(?!SESION).*$", "", servicio).strip(" .-")
         # Basura del OCR («TERAPIA .. _ 17 - CE E»): se exigen al menos dos palabras reales.
         if len(re.findall(r"[A-Z]{4,}", servicio)) < 2 or servicio == "CONSULTAS PARAMEDICAS":

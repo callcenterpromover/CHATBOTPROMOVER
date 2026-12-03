@@ -405,3 +405,24 @@ def test_fechas_con_mes_abreviado_y_anio_imposible():
     assert ex.valor("FECHA_VENCIMIENTO") == "2027-04-22"
     dudosa = extraer("ORDEN MEDICA\nFecha de expedicion: 04/11/2076")
     assert next(c for c in dudosa.campos if c.campo == "FECHA_EMISION").confianza == "BAJA"
+
+
+def test_orden_de_clinica_con_medico_que_ordena():
+    # Formato tipo «Nuestra Señora de los Remedios» leído por columnas (datos ficticios).
+    texto = (
+        "PAG1/1\nCONSECUTIVO: OR-1000001\nFECHA Y HORA DE SOLICITUO: 01/10/2026 13:20\n"
+        "DATOS DEL PACIENTE\nPACLENTE: LAURA PRUEBA VEINTE, IDENTIFICADO(A) CON CC-1000000001\n"
+        "REGIMEN/TIPO PACIENTE; CONTRIBUTIVO/COTIZANTE RESPONSABLE: SALUD TOTALEPS CONTRIBUTIVO\n"
+        "CONSULTA EXTERNA -\nSERVICIO/UBICACION: CONSULTORIO/CONSULTA EXTERNA |HABITACION:\n"
+        "TERAPIAS\nTERAPIA FISICA INTEGRAL FRECUENCIA: CADA 24 HORAS 20\nMEDICO QUE ORDENA\n"
+    )
+    ex = extraer(texto)
+    assert ex.tipo_documento == "ORDEN"
+    assert ex.valor("SERVICIO") == "TERAPIA FISICA INTEGRAL"
+    assert ex.valor("EPS") == "SALUD_TOTAL"
+    assert ex.valor("NOMBRE") == "LAURA PRUEBA VEINTE"
+
+
+def test_pagina_de_copia_de_historia_es_historia():
+    texto = "PAGINA 3 DE 3\nLA INFORMACION A CONTINUACION TRANSCRITA SON APARTES TOMADOS EN FIEL CO\nTERAPIA FISICA INTEGRAL"
+    assert extraer(texto).tipo_documento == "HISTORIA"

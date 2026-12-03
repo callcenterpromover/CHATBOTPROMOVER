@@ -14,6 +14,21 @@ import pytesseract
 from PIL import Image, ImageFilter, ImageOps, ImageStat
 
 from .config import Config
+from .extraccion import Extraccion, extraer
+
+_CLAVES = ("SERVICIO", "EPS", "DOCUMENTO")
+
+
+def _faltan_claves(ex: Extraccion) -> bool:
+    if ex.tipo_documento == "DESCONOCIDO":
+        return True
+    if ex.tipo_documento == "HISTORIA":
+        return False  # la historia no aporta el servicio: no vale releerla
+    return any(ex.valor(c) is None for c in _CLAVES)
+
+
+def _puntaje(ex: Extraccion) -> int:
+    return (ex.tipo_documento != "DESCONOCIDO") * 10 + sum(ex.valor(c) is not None for c in _CLAVES) * 3 + len(ex.campos)
 
 # Límites contra archivos maliciosos o absurdos (una imagen "bomba" que se expande a gigabytes,
 # un PDF con páginas enormes): se rechazan en vez de agotar la memoria del equipo de la sede.
@@ -70,9 +85,9 @@ def _nitidez(img: Image.Image) -> float:
     return ImageStat.Stat(muestra.filter(ImageFilter.FIND_EDGES)).stddev[0]
 
 
-def _leer(img: Image.Image, cfg: Config) -> tuple[str, float, int]:
+def _leer(img: Image.Image, cfg: Config, psm: int = 6) -> tuple[str, float, int]:
     datos = pytesseract.image_to_data(
-        img, lang="spa", config="--psm 6",
+        img, lang="spa", config=f"--psm {psm}",
         output_type=pytesseract.Output.DICT, timeout=TIEMPO_MAX_OCR,
     )
     lineas: dict[tuple, list[str]] = {}
@@ -106,17 +121,28 @@ def leer_imagen(img: Image.Image, cfg: Config) -> Pagina:
     img = _preparar(img)
     nitidez = _nitidez(img)
     mejor = _leer(img, cfg)
+    girada = img
 
     # Si se lee mal, puede estar girada: se prueba la orientación sugerida y luego las demás.
     if mejor[1] < 70 or mejor[2] < 8:
         angulos = [a for a in (_angulo_osd(img, cfg), 180, 90, 270) if a]
         for angulo in dict.fromkeys(angulos):
             # `rotate` de PIL gira en sentido antihorario; Tesseract informa el giro horario necesario.
-            candidato = _leer(img.rotate(-angulo, expand=True, fillcolor=255), cfg)
+            candidata = img.rotate(-angulo, expand=True, fillcolor=255)
+            candidato = _leer(candidata, cfg)
             if candidato[1] * min(candidato[2], 40) > mejor[1] * min(mejor[2], 40):
-                mejor = candidato
+                mejor, girada = candidato, candidata
             if mejor[1] >= 80 and mejor[2] >= 8:
                 break
+
+    # Fotos de una hoja sobre el escritorio (teclado, otros papeles alrededor): el modo de bloque
+    # único revuelve las tablas: no se reconoce el formato o se pierden el servicio y la EPS.
+    # Leída por columnas (psm 4) la tabla sale entera. Se queda la lectura que reconoce más
+    # (prueba real, 2026-12).
+    if mejor[2] >= 8 and _faltan_claves(extraer(mejor[0])):
+        columnas = _leer(girada, cfg, psm=4)
+        if _puntaje(extraer(columnas[0])) > _puntaje(extraer(mejor[0])):
+            mejor = columnas
 
     return Pagina(texto=mejor[0], confianza=mejor[1], palabras=mejor[2], nitidez=nitidez)
 
