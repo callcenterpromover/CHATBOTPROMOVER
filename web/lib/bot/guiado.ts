@@ -92,7 +92,7 @@ function crear(estado: Estado, ctx: Contexto) {
     if (nadaAun && !datos.pendiente?.medios?.length) return "INTENCION";
     // Primero los documentos: el OCR lee los datos y el paciente los confirma; después se pregunta lo que falte.
     if (sol.eps === "OTRA") return faltanDatos().length ? "DATOS" : "CIERRE";
-    if (!documentosListos() && !datos.documentosRevisa) return "DOCS";
+    if (!documentosListos() && !datos.documentosRevisa && !(datos.dijoListo && recoleccion().tipo === "EN_REVISION")) return "DOCS";
     if (recoleccion().tipo === "LEYENDO") return "DOCS";
     // Se confirma lo leído si hay a quién identificar (nombre o cédula); si no, se pregunta todo.
     if (datos.verificado === undefined) return sol.nombre || sol.documento || leido("NOMBRE") || leido("DOCUMENTO") ? "VERIFICAR" : "SIN_LECTURA";
@@ -296,6 +296,8 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   const esperaba = datos.espera;
   const fin = (): Resultado => {
     if (g.datos.espera && g.datos.espera !== "PREFERENCIA") delete g.datos.franjas;
+    // Si el bot respondió algo, el próximo aviso de documentos se envía aunque se parezca al anterior.
+    if (partes.some(Boolean)) delete g.datos.ultimoAvisoDocs;
     return { estado: { paso, datos: g.datos }, respuestas: unir(partes), acciones };
   };
   const avisar = (clave: "avisoFormato" | "avisoPersona" | "avisoDocumentoExtra", texto: string): boolean => {
@@ -605,6 +607,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   if (esperaba === "DOCS") {
     if (!pregunta && (/^(listo|ya|eso es todo|ya envie todo|es todo)\b/.test(t) || CONFIRMA.test(t))) {
       entendido = true;
+      datos.dijoListo = true;
       if (g.recoleccion().tipo === "EN_REVISION") datos.documentosRevisa = true;
     }
     if (ANUNCIA_ENVIO.test(t)) { partes.push(M.g.espero); return fin(); }

@@ -9,7 +9,7 @@ export type Intencion = "CAMBIO" | "HORARIOS" | "REQUISITOS" | "ESTADO" | "TERAP
 const HORARIOS = /\bhorarios?\b|\ba que horas?\b|\b(que|cuales) dias\b|\bcuando atienden\b|\bdias de atencion\b/;
 const REQUISITOS = /\brequisitos?\b|\bque (documentos|papeles)\b|\bque (necesito|debo|tengo que|hay que|se necesita|toca)\b|\bque (envio|mando|llevo|les mando)\b/;
 const ESTADO =
-  /\b(ya )?me (asignaron|llamaron|agendaron|van a llamar)\b|\bcuando me (llaman|contactan|asignan|responden|avisan)\b|\b(como|en que) va\b|\bque (falta|me falta|sigue|paso)\b|\by entonces\b|\bnunca responden\b|\bno (me )?responden\b|\bya (quedo|les llego|llego)\b|\b(estado|novedad|novedades)\b|\bfalta algo\b/;
+  /\b(ya )?me (asignaron|llamaron|agendaron|van a llamar)\b|\bcuando me (llaman|contactan|asignan|responden|avisan)\b|\b(como|en que) va\b|\bque (falta|me falta|sigue|paso)\b|\by entonces\b|\bnunca responden\b|\bno (me )?responden\b|\bya (quedo|les llego|llego)\b|\b(estado|novedad|novedades)\b|\bfalta algo\b|\b(leiste|leyo|leyeron|recibiste|recibio|recibieron|ves|viste|vieron|llegaron)\b/;
 const TERAPIA = /\b(continu\w+|seguir|reanudar|renovar)\b.{0,20}\bterapias?\b|\bya (estoy|vengo|voy) en (las )?terapias?\b|\bcontinuidad\b|\bmas (terapias|sesiones)\b|\bestoy en terapias?\b/;
 const CITA = /\b(cita|citas|agendar|agenda|valoracion|consulta)\b|\b(pedir|solicitar|sacar|programar) (una |la |mi )?(cita|terapia|terapias|valoracion)\b|\b(necesito|quiero|quisiera) (una |las |unas )?(terapia|terapias|valoracion)\b/;
 const CAMBIO_LIBRE = /\b(cambiar|mover|aplazar|modificar|reagendar)\b.{0,12}\bcitas?\b|\breprogram\w*\b/;

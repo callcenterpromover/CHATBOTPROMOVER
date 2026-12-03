@@ -330,6 +330,18 @@ describe("datos y correcciones", () => {
     expect(fin).toContain("Laura Prueba Díaz");
     expect(c.paso).toBe("FINAL");
   });
+  it("«ya envié todo» mientras lee la última foto: al terminar confirma los datos", () => {
+    const c = chat();
+    c.di("hola");
+    c.di("1");
+    c.foto();
+    expect(c.docs(["HISTORIA", "DESCONOCIDO"])).toContain(M.g.documentosRevisa);
+    c.foto();
+    expect(c.di("Ya envié todo")).toBe(M.g.leyendoEnviados);
+    expect(c.docs(["HISTORIA", "DESCONOCIDO", "DESCONOCIDO"], { nombre: "Luz Prueba Guevara", documento: "1000000060" })).toContain("¿Es correcto?");
+    expect(c.di("Entonces leíste o no?")).toContain(M.g.vasAsi);
+    expect(c.di("Acaso no lo ves?")).toContain("¿Es correcto?");
+  });
   it("fecha de nacimiento leída por el OCR: se confirma y no se pregunta", () => {
     const c = chat();
     c.di("cita de ortopedia");

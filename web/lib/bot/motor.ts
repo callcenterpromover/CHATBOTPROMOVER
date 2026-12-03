@@ -62,6 +62,7 @@ export type Datos = {
   sinFecha?: boolean; // no recuerda la última terapia
   especialistaAvisado?: boolean;
   documentosRevisa?: boolean; // ya envió todo y el equipo revisa los que no se identificaron
+  dijoListo?: boolean; // escribió «listo» o «ya envié todo» (quizá mientras se leía la última foto)
   verificado?: boolean; // true: confirmó los datos leídos de los documentos; false: no se leyó nada que confirmar
   fallos?: number; // mensajes seguidos sin entender
   ultimoAvisoDocs?: string;
