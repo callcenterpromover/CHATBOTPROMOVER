@@ -43,6 +43,13 @@ describe("normalizarTelefono y telefonoValido", () => {
     expect(normalizarTelefono("14155550100")).toBe("14155550100");
   });
 
+  it("acepta el identificador de usuario de WhatsApp tal cual", () => {
+    expect(telefonoValido(" CO.1000000000000001 ")).toBe("CO.1000000000000001");
+    expect(numeroPermitido("CO.1000000000000001", ["573000000001", "CO.1000000000000001"])).toBe(true);
+    expect(numeroPermitido("CO.1000000000000001", ["573000000001"])).toBe(false);
+    expect(telefonoValido("CO.")).toBeNull();
+  });
+
   it("valida longitud tras normalizar", () => {
     expect(telefonoValido("300-000-0001")).toBe("573000000001");
     expect(telefonoValido("12345")).toBeNull();

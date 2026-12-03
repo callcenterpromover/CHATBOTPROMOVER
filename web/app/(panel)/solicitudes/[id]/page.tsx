@@ -329,7 +329,12 @@ export default async function PaginaSolicitud({ params, searchParams }: PageProp
           <Tarjeta titulo="Datos de la solicitud">
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
               <Dato nombre="Teléfono (WhatsApp)">
-                <span className="cifras">{s.telefono ?? "—"}</span>
+                {s.telefono && !/^\d+$/.test(s.telefono) ? (
+                  // Meta oculta el teléfono de quien usa nombre de usuario de WhatsApp: se responde en el chat.
+                  <span>Oculto por WhatsApp (usuario {s.telefono}); responder en el chat</span>
+                ) : (
+                  <span className="cifras">{s.telefono ?? "—"}</span>
+                )}
               </Dato>
               <Dato nombre="Servicio en Visoft">{servicioCita?.nombre_visoft ?? s.servicio_texto ?? "—"}</Dato>
               <Dato nombre="Especialidad probable">

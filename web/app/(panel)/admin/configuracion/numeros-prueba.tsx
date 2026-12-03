@@ -5,12 +5,13 @@ import { agregarNumero, quitarNumero } from "./numeros-actions";
 const AVISOS: Record<string, { tono: "ok" | "error"; texto: string }> = {
   agregado: { tono: "ok", texto: "Número agregado a la lista." },
   quitado: { tono: "ok", texto: "Número quitado de la lista." },
-  telefono: { tono: "error", texto: "Escribe un celular válido, por ejemplo 300 000 0001." },
+  telefono: { tono: "error", texto: "Escribe un celular válido (por ejemplo 300 000 0001) o el identificador de WhatsApp (por ejemplo CO.1234567890)." },
   guardar: { tono: "error", texto: "No se pudo guardar el cambio. Intenta de nuevo." },
 };
 
 /** 573000000001 → +57 300 000 0001 */
 function formatear(t: string) {
+  if (!/^\d+$/.test(t)) return `Usuario de WhatsApp ${t}`; // identificador cuando Meta oculta el teléfono
   return t.length === 12 && t.startsWith("57") ? `+57 ${t.slice(2, 5)} ${t.slice(5, 8)} ${t.slice(8)}` : `+${t}`;
 }
 
@@ -114,7 +115,7 @@ export function NumerosPrueba({
         <form action={agregarNumero} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <label className="block text-xs text-slate-500">
             Celular
-            <input name="telefono" required inputMode="tel" placeholder="300 000 0001" maxLength={20} autoComplete="off" className={`${claseCampo} mt-1`} />
+            <input name="telefono" required placeholder="300 000 0001" maxLength={140} autoComplete="off" className={`${claseCampo} mt-1`} />
           </label>
           <label className="block text-xs text-slate-500">
             Nota (opcional)

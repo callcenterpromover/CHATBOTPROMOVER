@@ -5,18 +5,21 @@
 // atiende (falla cerrada).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { esBsuid } from "./bsuid";
 import { modoPrueba } from "./estado";
 
 /** Deja solo dígitos y agrega el indicativo de Colombia a los celulares de 10 dígitos. */
 export function normalizarTelefono(valor: string): string {
-  const d = valor.replace(/\D/g, "");
+  const v = valor.trim();
+  if (esBsuid(v)) return v; // identificador de usuario de WhatsApp: se compara tal cual
+  const d = v.replace(/\D/g, "");
   return d.length === 10 && d.startsWith("3") ? `57${d}` : d;
 }
 
-/** Teléfono válido para la lista: 8 a 15 dígitos tras normalizar. */
+/** Válido para la lista: 8 a 15 dígitos tras normalizar, o un identificador de usuario de WhatsApp. */
 export function telefonoValido(valor: string): string | null {
   const t = normalizarTelefono(valor);
-  return /^\d{8,15}$/.test(t) ? t : null;
+  return /^\d{8,15}$/.test(t) || esBsuid(t) ? t : null;
 }
 
 export function numeroPermitido(telefono: string, lista: readonly string[]): boolean {

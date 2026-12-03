@@ -3,6 +3,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Entrada } from "./motor";
+import { esBsuid } from "./bsuid";
 import { TIPOS_IGNORADOS } from "./whatsapp";
 
 export const KAPSO_API = "https://api.kapso.ai/meta/whatsapp/v24.0";
@@ -22,7 +23,8 @@ type EventoKapso = {
   phone_number_id?: string;
   message?: {
     id?: string;
-    from?: string;
+    from?: string | null;
+    from_user_id?: string | null;
     type?: string;
     text?: { body?: string };
     image?: MediaMeta;
@@ -30,7 +32,7 @@ type EventoKapso = {
     audio?: MediaMeta;
     kapso?: { direction?: string };
   };
-  conversation?: { phone_number?: string; phone_number_id?: string };
+  conversation?: { phone_number?: string | null; phone_number_id?: string; business_scoped_user_id?: string | null };
 };
 
 /** Lee el cuerpo de `whatsapp.message.received` (individual o en lote) y devuelve los mensajes entrantes. */
@@ -47,8 +49,11 @@ export function extraerMensajesKapso(cuerpo: unknown, numeroId: string | undefin
     if (m.kapso?.direction && m.kapso.direction !== "inbound") continue;
     if (m.type && TIPOS_IGNORADOS.has(m.type)) continue;
 
-    const telefono = (m.from ?? ev.conversation?.phone_number ?? "").replace(/\D/g, "");
-    if (!/^\d{8,15}$/.test(telefono)) continue;
+    // El teléfono identifica la conversación; sin él (usuario con nombre de usuario) se usa el BSUID.
+    const digitos = (m.from ?? ev.conversation?.phone_number ?? "").replace(/\D/g, "");
+    const bsuid = (m.from_user_id ?? ev.conversation?.business_scoped_user_id ?? "").trim();
+    const telefono = /^\d{8,15}$/.test(digitos) ? digitos : esBsuid(bsuid) ? bsuid : null;
+    if (!telefono) continue;
 
     let entrada: Entrada;
     const media = m.type === "image" ? m.image?.id : m.type === "document" ? m.document?.id : undefined;
@@ -83,7 +88,7 @@ export async function enviarPorKapso(telefono: string, texto: string) {
     body: JSON.stringify({
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to: telefono,
+      ...(esBsuid(telefono) ? { recipient: telefono } : { to: telefono }),
       type: "text",
       text: { body: texto },
     }),

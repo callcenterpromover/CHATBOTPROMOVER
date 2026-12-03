@@ -57,6 +57,15 @@ describe("mensajes de Kapso", () => {
     expect(m.telefono).toBe("573000000001");
   });
 
+  it("sin teléfono (usuario con nombre de usuario) usa el identificador de WhatsApp", () => {
+    const sinTel = { phone_number_id: "111", message: { id: "a", from: null, from_user_id: "CO.1000000000000001", type: "text", text: { body: "Hola" } }, conversation: { phone_number: null, phone_number_id: "111", business_scoped_user_id: "CO.1000000000000001" } };
+    expect(extraerMensajesKapso(sinTel, "111")[0].telefono).toBe("CO.1000000000000001");
+    const soloConv = { phone_number_id: "111", message: { id: "b", type: "text", text: { body: "x" } }, conversation: { business_scoped_user_id: "CO.123" } };
+    expect(extraerMensajesKapso(soloConv, "111")[0].telefono).toBe("CO.123");
+    const raroId = { phone_number_id: "111", message: { id: "c", from_user_id: "x;drop", type: "text", text: { body: "x" } } };
+    expect(extraerMensajesKapso(raroId, "111")).toEqual([]);
+  });
+
   it("ignora otros números, mensajes salientes e IDs de medio inválidos", () => {
     expect(extraerMensajesKapso(evento({ id: "a", from: "573000000001", type: "text", text: { body: "x" } }), "999")).toEqual([]);
     const saliente = evento({ id: "a", from: "573000000001", type: "text", text: { body: "x" }, kapso: { direction: "outbound" } });
