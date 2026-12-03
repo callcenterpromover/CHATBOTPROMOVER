@@ -14,7 +14,7 @@ import { ESTADO_INICIAL, type Accion, type CamposSolicitud, type Contexto, type 
 import { enumerar, estadoRecoleccion, extraerDocumentos, extraerNombre, extraerNombreDePila, hayIlegibles, minutosDesde, MINUTOS_ESPERA, tieneMarcadorNombre } from "./recoleccion";
 import {
   ALERTA_CAMBIO_CITA, ALERTA_DESISTE, ALERTA_EPS, ALERTA_PERSONA, ANUNCIA_ENVIO, CAMBIO_CITA, CANCELAR, clave1,
-  epsNoAtendida, ES_NUEVA, esCorreccion, esCortesia, NO_SE, NO_TENGO, normalizar, OTRO_PACIENTE, PARA_PACIENTE, PIDE_PERSONA, RECHAZO,
+  epsNoAtendida, ES_NUEVA, esCorreccion, esCortesia, NO_SE, NO_TENGO, normalizar, OTRO_PACIENTE, PARA_PACIENTE, PIDE_PERSONA, RECHAZO, REFIERE_FOTO,
 } from "./texto";
 
 const CONFIRMA = /^(si|s|correcto|confirmo|exacto|asi es|perfecto|listo|ok|okey|okay|dale|claro|de acuerdo|todo bien|esta bien|todo correcto|esta correcto)\b(?!.*\b(pero|menos|excepto|no)\b)/;
@@ -280,6 +280,12 @@ function crear(estado: Estado, ctx: Contexto) {
   };
 }
 
+/** Huella corta de un texto: se guarda en el estado en lugar del texto (que trae datos del paciente). */
+const huella = (texto: string) => {
+  let h = 5381;
+  for (let i = 0; i < texto.length; i++) h = ((h << 5) + h + texto.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+};
 const unir = (partes: string[]) => (partes.filter(Boolean).length ? [partes.filter(Boolean).join("\n\n")] : []);
 
 // ------------------------------------------------------------------ mensaje del paciente
@@ -297,7 +303,10 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   const fin = (): Resultado => {
     if (g.datos.espera && g.datos.espera !== "PREFERENCIA") delete g.datos.franjas;
     // Si el bot respondió algo, el próximo aviso de documentos se envía aunque se parezca al anterior.
-    if (partes.some(Boolean)) delete g.datos.ultimoAvisoDocs;
+    if (partes.some(Boolean)) {
+      delete g.datos.ultimoAvisoDocs;
+      g.datos.ultimaRespuesta = huella(partes.filter(Boolean).at(-1)!);
+    }
     return { estado: { paso, datos: g.datos }, respuestas: unir(partes), acciones };
   };
   const avisar = (clave: "avisoFormato" | "avisoPersona" | "avisoDocumentoExtra", texto: string): boolean => {
@@ -364,7 +373,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   }
   if (paso === "FINAL" && ES_NUEVA.test(t)) {
     acciones.push({ tipo: "nuevaSolicitud" });
-    const r = procesarGuiado(ESTADO_INICIAL, { tipo: "texto", texto: /^nueva( solicitud)?$/.test(t) ? "cita nueva" : texto }, { ...ctx, solicitud: null, documentos: [], campos: [] });
+    const r = procesarGuiado(ESTADO_INICIAL, { tipo: "texto", texto: detectarIntencion(t) || /\d|\bpara\b/.test(t) ? texto : "cita nueva" }, { ...ctx, solicitud: null, documentos: [], campos: [] });
     return { ...r, acciones: [...acciones, ...r.acciones] };
   }
   // «NUEVA» a mitad de una solicitud: la actual sigue abierta.
@@ -616,6 +625,13 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   // --- Aceptación: siguió después del aviso con algo concreto -----------------------------------
   if (!inicio && entendido) g.aceptar();
 
+  // «Se ve en la foto»: el dato no se pudo leer (p. ej. escrito a mano); se pide escrito.
+  if (!entendido && !inicio && REFIERE_FOTO.test(t)) {
+    entendido = true;
+    partes.push(M.g.noLoLeo);
+    delete datos.espera;
+  }
+
   if (!entendido && !inicio) {
     datos.fallos = (datos.fallos ?? 0) + 1;
     partes.push(datos.fallos >= 2 ? M.g.noEntiendoPersona : M.g.noEntiendo);
@@ -638,8 +654,15 @@ export function despuesDeDocumentos(estado: Estado, ctx: Contexto): Resultado {
   if (nombres.length) g.partes.push(M.g.recibi(enumerar(nombres)));
   else if (tipos.size) g.partes.push(M.g.recibiOtro);
   if (hayIlegibles(ctx.documentos ?? [])) g.partes.push(M.g.unaNoSeLee);
+  const previas = g.partes.length;
   const { cierre } = g.avanzar();
   const aviso = g.partes.filter(Boolean).join("\n\n");
+  // El paciente acaba de recibir esa misma pregunta (escribió mientras se leía la última foto):
+  // repetirla segundos después es ruido.
+  const pregunta = g.partes.slice(previas).filter(Boolean);
+  if (!cierre && pregunta.length && huella(pregunta.at(-1)!) === g.datos.ultimaRespuesta) {
+    return { estado: { paso: "RECOLECTANDO", datos: g.datos }, respuestas: [], acciones: g.acciones };
+  }
   // La misma respuesta dos veces seguidas (páginas que se leen una por una) no se repite.
   if (aviso === g.datos.ultimoAvisoDocs) return { estado, respuestas: [], acciones: [] };
   g.datos.ultimoAvisoDocs = aviso;

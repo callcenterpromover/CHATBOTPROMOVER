@@ -66,6 +66,8 @@ export type Datos = {
   verificado?: boolean; // true: confirmó los datos leídos de los documentos; false: no se leyó nada que confirmar
   fallos?: number; // mensajes seguidos sin entender
   ultimoAvisoDocs?: string;
+  ultimaRespuesta?: string; // huella (no el texto) de la última respuesta del bot, para no repetirla
+
   inicio?: string; // primer mensaje: inicia el contador de espera (RB-067)
   canal?: Canal;
   documentoPorConfirmar?: string;

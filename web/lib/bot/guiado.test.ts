@@ -6,7 +6,7 @@ import { detectarEdad, detectarEps, detectarFechaNacimiento, edadEn, detectarFam
 import { M } from "./mensajes";
 import { ESTADO_INICIAL, procesar, type Accion, type CamposSolicitud, type Entrada, type Estado, type SolicitudContexto } from "./motor";
 import type { DocumentoRecibido } from "./recoleccion";
-import { normalizar } from "./texto";
+import { ES_NUEVA, normalizar } from "./texto";
 
 const AHORA = "2026-11-15T10:00:00.000Z";
 
@@ -31,16 +31,21 @@ function chat(catalogo = CATALOGO_PRUEBA as typeof CATALOGO_PRUEBA | null) {
   };
   const ctx = () => ({ ahora, solicitud: sol, catalogo, documentos, campos: [] });
   const enviar = (e: Entrada) => aplicar(procesar(estado, e, ctx()));
+  const cargar = (tipos: string[], leidos: CamposSolicitud) => {
+    const vacios = Object.fromEntries(Object.entries(leidos).filter(([k]) => (sol as Record<string, unknown> | null)?.[k] == null));
+    if (sol) sol = { ...vacios, ...sol };
+    documentos = tipos.map((x) => ({ tipo_documento: x === "BORROSA" ? "DESCONOCIDO" : x, estado: x === "BORROSA" ? "REENVIO_REQUERIDO" : x === "PENDIENTE" ? "PENDIENTE" : "COMPLETADO" }));
+  };
   return {
     di: (t: string) => enviar({ tipo: "texto", texto: t }),
     foto: () => enviar({ tipo: "media", mediaId: "m" }),
     audio: () => enviar({ tipo: "audio" }),
     docs: (tipos: string[], leidos: CamposSolicitud = {}) => {
-      const vacios = Object.fromEntries(Object.entries(leidos).filter(([k]) => (sol as Record<string, unknown> | null)?.[k] == null));
-      if (sol) sol = { ...vacios, ...sol };
-      documentos = tipos.map((x) => ({ tipo_documento: x === "BORROSA" ? "DESCONOCIDO" : x, estado: x === "BORROSA" ? "REENVIO_REQUERIDO" : x === "PENDIENTE" ? "PENDIENTE" : "COMPLETADO" }));
+      cargar(tipos, leidos);
       return aplicar(despuesDeDocumentos(estado, ctx()));
     },
+    /** El OCR terminó pero el aviso todavía no salió (el paciente escribe en ese instante). */
+    leidos: (tipos: string[], leidos: CamposSolicitud = {}) => cargar(tipos, leidos),
     pasan: (min: number) => { ahora = new Date(new Date(ahora).getTime() + min * 60_000).toISOString(); },
     get sol() { return sol as NonNullable<SolicitudContexto>; },
     get paso() { return estado.paso; },
@@ -341,6 +346,34 @@ describe("datos y correcciones", () => {
     expect(c.docs(["HISTORIA", "DESCONOCIDO", "DESCONOCIDO"], { nombre: "Luz Prueba Guevara", documento: "1000000060" })).toContain("¿Es correcto?");
     expect(c.di("Entonces leíste o no?")).toContain(M.g.vasAsi);
     expect(c.di("Acaso no lo ves?")).toContain("¿Es correcto?");
+  });
+  it("escribe justo cuando termina la lectura: la confirmación no sale dos veces", () => {
+    const c = chat();
+    c.di("hola");
+    c.di("1");
+    c.foto();
+    c.leidos(["ORDEN", "HISTORIA"], { nombre: "Luz Prueba Guevara", documento: "1000000060", eps: "SALUD_TOTAL" });
+    expect(c.di("Hola")).toContain("¿Es correcto?");
+    expect(c.docs(["ORDEN", "HISTORIA"])).toBe("");
+    expect(c.di("sí")).toContain("¿Qué servicio necesita");
+  });
+  it("«se ve en la foto»: explica que no pudo leerlo y lo pide escrito", () => {
+    const c = chat();
+    c.di("hola");
+    c.di("1");
+    c.foto();
+    c.docs(["PLAN"]);
+    c.di("1");
+    c.di("sos");
+    const r = c.di("Se ve en la foto");
+    expect(r).toContain(M.g.noLoLeo);
+    expect(r).not.toContain(M.g.noEntiendo);
+  });
+  it("«quiero sacar otra» o «Neuva» abren una solicitud nueva", () => {
+    expect(ES_NUEVA.test(normalizar("Listo gracias quiero sacar otra"))).toBe(true);
+    expect(ES_NUEVA.test("neuva")).toBe(true);
+    expect(ES_NUEVA.test("otra cita para mi hija")).toBe(false);
+    expect(ES_NUEVA.test("nueva eps")).toBe(false);
   });
   it("fecha de nacimiento leída por el OCR: se confirma y no se pregunta", () => {
     const c = chat();

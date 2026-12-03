@@ -36,7 +36,11 @@ export const OTRO_PACIENTE =
   /\b(tambien|ademas)\b.*\b(mi|su) (hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe|familiar)\b|\b(mi|su) (hijo|hija|mama|papa|madre|padre|esposo|esposa|abuel[oa]|niet[oa]|herman[oa]|tio|tia|bebe)\b.*\b(tambien|ademas)\b|\botra (cita|solicitud) para\b|\botro paciente\b|\botra persona\b/;
 // Pide una solicitud nueva: «NUEVA», «nueva solicitud por favor…», «otra solicitud».
 // «Nueva EPS» es el nombre de una EPS, no el comando.
-export const ES_NUEVA = /^nueva\b(?! eps)|\bnueva solicitud\b|\botra solicitud\b/;
+export const ES_NUEVA =
+  /^n(?:ue|eu)va\b(?! eps)|\bnueva solicitud\b|\botra solicitud\b|\b(?:sacar|pedir|solicitar|registrar|hacer|agendar) otra\b|\botra (?:cita|orden)\b(?! para)/;
+// Dice que el dato está en la foto («se ve en la foto», «ahí dice»): no se pudo leer, se pide escrito.
+export const REFIERE_FOTO =
+  /\b(?:se ve|esta|estan|aparece|aparecen|sale|salen|viene|vienen|dice|lo dice)\b.*\ben (?:la|el|las|los) (?:foto|fotos|imagen|imagenes|orden|documento|documentos|plan|historia|papel|tarjeta)\b|^(?:ahi|alli) (?:esta|estan|sale|dice|aparece)\b|\b(?:mira|revisa|lee) (?:la|las) fotos?\b/;
 // Anuncia que va a enviar algo («aquí va la orden»): no se le recuerda lo que falta en ese momento.
 export const ANUNCIA_ENVIO =
   /\b(aqui va|ahi va|aqui van|ahi van|te envio|les envio|le envio|te mando|les mando|le mando|adjunto|ya (la|lo|las|los) (mando|envio)|enseguida (la|lo|las|los) (mando|envio))\b/;

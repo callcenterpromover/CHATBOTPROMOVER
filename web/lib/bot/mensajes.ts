@@ -222,6 +222,7 @@ export const M = {
     cierreOtraEps: "Listo, ya tengo tus datos. Alguien del equipo revisa tu caso y te contacta por aquí.",
     cambioListo: "Gracias, ya tengo los datos. El equipo te escribe por este chat para cambiar o cancelar la cita.",
     noEntiendo: "Disculpa, no te entendí.",
+    noLoLeo: "No logré leer ese dato en las fotos (si está escrito a mano, no lo puedo leer). ¿Me lo escribes por aquí, por favor?",
     noEntiendoPersona: "Disculpa, sigo sin entenderte. Si prefieres hablar con una persona, escribe *ASESOR*.",
     registrada:
       "¡Listo! Tu solicitud quedó registrada. El equipo revisa los documentos y te contacta por aquí para asignar la cita. Todavía no está confirmada.",
