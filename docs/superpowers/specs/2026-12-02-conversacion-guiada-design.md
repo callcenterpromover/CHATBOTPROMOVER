@@ -101,3 +101,12 @@ quedan documentos por leer. `chat-local.mjs` debe cargar Agendas en solo lectura
 Pruebas: las existentes que exigen silencio se reescriben; se suman los diálogos reales del chat del usuario.
 No se necesita migración: los campos `preferencia_horario`, `edad`, `servicio_cita_id` ya existen.
 Se publica solo después de que el usuario lo pruebe en la terminal.
+
+## Cambio del 2026-12-03: primero los documentos
+
+Pedido del usuario: el bot pide primero los documentos, el OCR extrae la información, el bot le pregunta al
+paciente si lo extraído es correcto y luego continúa. Orden nuevo: intención → documentos (orden + historia,
+o el plan si ya está en terapias) → confirmación de lo leído (nombre, cédula, EPS, servicio; «SÍ» o qué
+corregir) → servicio, EPS, edad, última terapia y horario que falten → registro con resumen, sin volver a
+preguntar. Si el OCR no leyó nombre ni cédula, lo dice y los pregunta, y al final sí pide confirmar todo.
+Horarios, requisitos, cambio de cita, EPS no atendida y asesor siguen igual.

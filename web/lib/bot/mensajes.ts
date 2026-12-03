@@ -168,11 +168,25 @@ export const M = {
     faltanApellidos: (nombre: string) => `Gracias, ${nombre}. Me faltan los apellidos.`,
     pedirDocumentos:
       "Ahora envíame por aquí la foto o el PDF de la *orden médica* y de la *historia clínica completa*. Que se vean completas y con buena luz.",
+    pedirDocumentosPrimero:
+      "Para empezar, envíame por aquí la foto o el PDF de la *orden médica* y de la *historia clínica completa*. " +
+      "Si ya estás en terapias con nosotros, basta el *plan de tratamiento*. Yo leo los datos y te los confirmo.",
+    anotadoDocs: "Anotado. Quedo atento a los documentos: envíalos por aquí en foto o PDF.",
+    leyendoEnviados: "Gracias. Estoy leyendo los documentos que enviaste; en un momento te confirmo los datos.",
+    verificar: (lineas: string) => `Estos son los datos del paciente que tengo:\n${lineas}\n\n¿Es correcto? Responde *SÍ* o dime qué corrijo.`,
+    nadaLeido: "No pude leer los datos del paciente en los documentos; te los pregunto.",
+    registradaAsi: (lineas: string, ilegible: boolean) =>
+      `Así quedó tu solicitud:\n${lineas}\n\n` +
+      (ilegible
+        ? "¡Listo! Quedó registrada. Si aún no reenviaste la foto que no se pudo leer, mándala por aquí. El equipo te contacta para asignar la cita; todavía no está confirmada."
+        : "¡Listo! Quedó registrada. El equipo revisa los documentos y te contacta por aquí para asignar la cita. Todavía no está confirmada."),
     pedirPlan: "Ahora envíame la foto o el PDF del *plan de tratamiento* que te dieron en las terapias.",
     falta: (que: string) => `Falta ${que}. Envíala por aquí en foto o PDF.`,
     documentosRevisa:
       "Recibí documentos que el equipo debe revisar. Si te falta enviar la orden o la historia clínica, mándalas; si ya enviaste todo, escribe *LISTO*.",
-    documentoGuardado: "Ya tengo el documento que enviaste; lo leo cuando sigamos.",
+    documentoGuardado:
+      "Ya tengo el documento que enviaste. Envíame también los que falten (orden médica e historia clínica, o el plan de tratamiento si ya estás en terapias) " +
+      "y escribe *LISTO* cuando termines: los leo y te confirmo los datos.",
     espero: "Perfecto, quedo pendiente de tus documentos.",
     recibi: (lista: string) => `Recibí ${lista}.`,
     recibiOtro: "Recibí tu documento.",

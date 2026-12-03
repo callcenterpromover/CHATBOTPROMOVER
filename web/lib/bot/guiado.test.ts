@@ -4,7 +4,7 @@ import { CATALOGO_PRUEBA } from "../horarios.prueba";
 import { despuesDeDocumentos } from "./guiado";
 import { detectarEdad, detectarEps, detectarFamilia, detectarIntencion, detectarPreferencia } from "./intencion";
 import { M } from "./mensajes";
-import { ESTADO_INICIAL, procesar, type Accion, type Entrada, type Estado, type SolicitudContexto } from "./motor";
+import { ESTADO_INICIAL, procesar, type Accion, type CamposSolicitud, type Entrada, type Estado, type SolicitudContexto } from "./motor";
 import type { DocumentoRecibido } from "./recoleccion";
 import { normalizar } from "./texto";
 
@@ -35,7 +35,9 @@ function chat(catalogo = CATALOGO_PRUEBA as typeof CATALOGO_PRUEBA | null) {
     di: (t: string) => enviar({ tipo: "texto", texto: t }),
     foto: () => enviar({ tipo: "media", mediaId: "m" }),
     audio: () => enviar({ tipo: "audio" }),
-    docs: (tipos: string[]) => {
+    docs: (tipos: string[], leidos: CamposSolicitud = {}) => {
+      const vacios = Object.fromEntries(Object.entries(leidos).filter(([k]) => (sol as Record<string, unknown> | null)?.[k] == null));
+      if (sol) sol = { ...vacios, ...sol };
       documentos = tipos.map((x) => ({ tipo_documento: x === "BORROSA" ? "DESCONOCIDO" : x, estado: x === "BORROSA" ? "REENVIO_REQUERIDO" : x === "PENDIENTE" ? "PENDIENTE" : "COMPLETADO" }));
       return aplicar(despuesDeDocumentos(estado, ctx()));
     },
@@ -53,15 +55,15 @@ describe("diálogos completos", () => {
     const c = chat();
     expect(c.di("Hola")).toContain(M.g.menu);
     expect(c.creada).toBe(false);
-    expect(c.di("Quiero agendar una cita de ortopedia")).toContain(M.eps);
-    expect(c.di("sos")).toBe(M.edad);
-    expect(c.di("45")).toContain("Martes, de 7:00 a. m. a 12:00 p. m.");
-    expect(c.di("el martes")).toContain("cédula y el nombre completo");
-    expect(c.di("Laura Prueba Gómez 1000000020")).toBe(M.g.pedirDocumentos);
+    // Primero los documentos; el bot confirma lo que leyó y después pregunta lo que falta.
+    expect(c.di("Quiero agendar una cita de ortopedia")).toContain(M.g.pedirDocumentos);
     c.foto();
-    const r = c.docs(["ORDEN", "HISTORIA"]);
-    for (const x of ["Recibí la orden médica y la historia clínica", "Laura Prueba Gómez", "1000000020", "SOS", "Ortopedia", "Martes", "¿Está correcto?"]) expect(r).toContain(x);
-    expect(c.di("sí")).toBe(M.g.registrada);
+    const r = c.docs(["ORDEN", "HISTORIA"], { nombre: "Laura Prueba Gómez", documento: "1000000020", eps: "SOS", servicio_texto: "Ortopedia" });
+    for (const x of ["Recibí la orden médica y la historia clínica", "Laura Prueba Gómez", "1000000020", "SOS", "Ortopedia", "¿Es correcto?"]) expect(r).toContain(x);
+    expect(c.di("sí")).toContain(M.edad);
+    expect(c.di("45")).toContain("Martes, de 7:00 a. m. a 12:00 p. m.");
+    const fin = c.di("el martes");
+    for (const x of ["Así quedó tu solicitud", "Laura Prueba Gómez", "Martes", "todavía no está confirmada"]) expect(fin.toLowerCase()).toContain(x.toLowerCase());
     expect(c.paso).toBe("FINAL");
     expect(c.sol).toMatchObject({ documento: "1000000020", nombre: "Laura Prueba Gómez", eps: "SOS", servicio_cita_id: 6, edad: 45, preferencia_horario: "Martes" });
   });
@@ -70,24 +72,31 @@ describe("diálogos completos", () => {
     const c = chat();
     const r = c.di("Buenas, soy Ana Prueba Lugo cc 1000000030, tengo SOS y necesito valoración de fisioterapia");
     expect(r).toContain(M.saludo);
-    expect(r).toContain("Lunes y miércoles a viernes, de 7:00 a 11:15 a. m.");
+    expect(r).toContain(M.g.pedirDocumentos);
     expect(c.creada).toBe(false); // todavía no ha seguido después del aviso
-    expect(c.di("1")).toBe(M.g.pedirDocumentos);
+    c.foto();
+    expect(c.creada).toBe(true);
+    expect(c.docs(["ORDEN", "HISTORIA"])).toContain("Ana Prueba Lugo"); // confirma lo que ya dijo, no lo vuelve a pedir
+    expect(c.di("sí")).toContain("Lunes y miércoles a viernes, de 7:00 a 11:15 a. m.");
     expect(c.sol).toMatchObject({ documento: "1000000030", nombre: "Ana Prueba Lugo", eps: "SOS", servicio_cita_id: 3 });
   });
 
   it("continuidad: última terapia y plan; más de 20 días renueva con la EPS", () => {
     const c = chat();
-    c.di("quiero continuar las terapias físicas, soy de salud total");
-    c.di("ayer");
-    expect(c.di("cualquiera")).toContain("cédula");
-    expect(c.di("Mateo Prueba Ruiz 1000000021")).toBe(M.g.pedirPlan);
+    expect(c.di("quiero continuar las terapias físicas, soy de salud total")).toContain(M.g.pedirPlan);
     c.foto();
-    expect(c.docs(["PLAN"])).toContain("plan de tratamiento");
-    expect(c.di("sí, todo bien")).toBe(M.g.registrada);
+    const leido = c.docs(["PLAN"], { nombre: "Mateo Prueba Ruiz", documento: "1000000021" });
+    expect(leido).toContain("plan de tratamiento");
+    expect(leido).toContain("Mateo Prueba Ruiz");
+    expect(c.di("sí, todo bien")).toBe(M.ultimaAsistencia);
+    c.di("ayer");
+    expect(c.di("cualquiera")).toContain("Así quedó tu solicitud");
+    expect(c.paso).toBe("FINAL");
 
     const v = chat();
     v.di("quiero continuar las terapias físicas, soy de salud total");
+    v.foto();
+    expect(v.docs(["PLAN"])).toContain(M.g.nadaLeido); // no leyó a quién: lo pregunta después
     expect(v.di("hace 2 meses")).toBe(M.continuidadVencida(60));
     expect(v.alertas()).toContain("CONTINUIDAD_VENCIDA");
     expect(v.acciones.some((a) => a.tipo === "actualizar" && a.campos.edad !== undefined)).toBe(false);
@@ -101,7 +110,7 @@ describe("preguntas del paciente", () => {
     expect(c.di("¿Cuáles son los horarios?")).toContain(M.g.horariosDeQue);
     expect(c.di("terapia respiratoria")).toContain("de 11:00 a 11:40 a. m.");
     expect(c.creada).toBe(false);
-    expect(c.di("sí")).toContain("primera vez");
+    expect(c.di("sí")).toContain("orden médica");
     expect(c.creada).toBe(true);
   });
 
@@ -121,7 +130,7 @@ describe("preguntas del paciente", () => {
     expect(c.di("¿Qué documentos necesito?")).toContain(M.g.requisitos);
     expect(c.creada).toBe(false);
     c.di("fisioterapia primera vez, salud total");
-    expect(c.di("¿Y entonces?")).toContain("¿Cuál te sirve más?");
+    expect(c.di("¿Y entonces?")).toContain("orden médica");
     expect(c.di("Nunca responden")).toContain(M.g.vasAsi);
     expect(c.di("?")).toContain(M.g.vasAsi);
     expect(c.di("listo?")).toContain(M.g.vasAsi);
@@ -132,10 +141,10 @@ describe("preguntas del paciente", () => {
   it("después de registrada sigue respondiendo, y un «gracias» no recibe respuesta", () => {
     const c = chat();
     c.di("valoración de fisioterapia, salud total, Luis Prueba Ortiz 1000000034");
-    c.di("cualquiera");
     c.foto();
     c.docs(["ORDEN", "HISTORIA"]);
     c.di("ok");
+    c.di("cualquiera");
     expect(c.paso).toBe("FINAL");
     expect(c.di("gracias")).toBe("");
     expect(c.di("¿cuáles son los horarios?")).toContain("Lunes a viernes, de 7:00 a. m. a 12:00 p. m.");
@@ -191,7 +200,6 @@ describe("documentos", () => {
   const hastaDocs = () => {
     const c = chat();
     c.di("valoración de fisioterapia, salud total, Luis Prueba Ortiz 1000000034");
-    c.di("cualquiera");
     return c;
   };
   it("varias fotos: silencio mientras se leen y una sola respuesta al final", () => {
@@ -199,7 +207,7 @@ describe("documentos", () => {
     expect(c.foto()).toBe("");
     expect(c.foto()).toBe("");
     expect(c.docs(["ORDEN", "PENDIENTE"])).toBe("");
-    expect(c.docs(["ORDEN", "HISTORIA"])).toContain("¿Está correcto?");
+    expect(c.docs(["ORDEN", "HISTORIA"])).toContain("¿Es correcto?");
   });
   it("solo la orden: pide la historia; no repite el mismo aviso", () => {
     const c = hastaDocs();
@@ -216,13 +224,21 @@ describe("documentos", () => {
     const d = hastaDocs();
     d.foto();
     expect(d.docs(["ORDEN", "DESCONOCIDO"])).toContain(M.g.documentosRevisa);
-    expect(d.di("listo")).toContain("¿Está correcto?");
+    expect(d.di("listo")).toContain("¿Es correcto?");
   });
-  it("si faltan otros datos, los sigue pidiendo", () => {
+  it("primero completa los documentos; si no leyó datos, los pregunta", () => {
     const c = chat();
     c.di("hola");
     c.foto();
-    expect(c.docs(["ORDEN"])).toContain("¿Qué servicio necesita");
+    expect(c.docs(["ORDEN"])).toContain("Falta la historia clínica completa");
+    const r = c.docs(["ORDEN", "HISTORIA"]);
+    expect(r).toContain(M.g.nadaLeido);
+    expect(r).toContain("¿Qué servicio necesita");
+  });
+  it("mientras lee, no repite la petición de documentos", () => {
+    const c = chat();
+    expect(c.foto()).toContain(M.g.documentoGuardado);
+    expect(c.di("listo")).toBe(M.g.leyendoEnviados);
   });
 });
 
@@ -239,14 +255,19 @@ describe("casos que atiende el equipo", () => {
   });
   it("Salud Total pide especialista: no da horarios y alerta", () => {
     const c = chat();
-    expect(c.di("Quiero ortopedia, soy de salud total")).toContain(M.g.especialistaRevisa("Ortopedia"));
-    c.di("Pedro Prueba Ruiz 1000000031");
+    expect(c.di("Quiero ortopedia, soy de salud total")).toContain(M.g.pedirDocumentos);
+    c.foto();
+    c.docs(["ORDEN", "HISTORIA"], { nombre: "Pedro Prueba Ruiz", documento: "1000000031" });
+    expect(c.di("sí")).toContain(M.g.especialistaRevisa("Ortopedia"));
     expect(c.alertas()).toEqual(["ESPECIALISTA_OTRA_EPS"]);
   });
   it("menor de 16 con especialista: orienta a la EPS y ofrece otro servicio", () => {
     const c = chat();
-    expect(c.di("ortopedia sos para mi hijo de 12 años")).toContain(M.g.menorEspecialista(16));
-    expect(c.di("fonoaudiología")).toContain("primera vez");
+    expect(c.di("ortopedia sos para mi hijo de 12 años")).toContain(M.g.pedirDocumentos);
+    c.foto();
+    c.docs(["ORDEN", "HISTORIA"], { nombre: "Tomás Prueba Gil", documento: "1100000040" });
+    expect(c.di("sí")).toContain(M.g.menorEspecialista(16));
+    expect(c.di("fonoaudiología")).toContain("te ayudo con fonoaudiología");
     expect(c.alertas()).toEqual(["MENOR_EDAD_ESPECIALISTA"]);
   });
   it("cambio de una cita asignada: alerta y pide los datos, no documentos", () => {
@@ -259,7 +280,7 @@ describe("casos que atiende el equipo", () => {
     const c = chat();
     c.di("fisioterapia primera vez, Raquel Prueba Luna 1000000055");
     for (const x of ["ya no me duele tanto pero necesito la terapia", "Me atendieron en la clínica Sura", "No quiero seguir, pásame con un asesor"]) {
-      expect(c.di(x), x).toContain("EPS");
+      expect(c.di(x), x).not.toContain(M.cancelada);
     }
     expect(c.sol.eps).toBeUndefined();
     expect(c.alertas()).toEqual(["SOLICITA_PERSONA"]);
@@ -282,7 +303,7 @@ describe("casos que atiende el equipo", () => {
   it("desistir, otro familiar y NUEVA en curso", () => {
     const c = chat();
     c.di("fisioterapia primera vez, salud total, Pedro Prueba Mora 1000000091");
-    c.di("cualquiera");
+    c.foto();
     expect(c.di("Disculpe, mi hija también necesita: Sara Prueba Mora TI 1100000092")).toBe(M.otroPaciente);
     expect(c.sol.documento).toBe("1000000091");
     expect(c.di("NUEVA")).toBe(M.nuevaEnCurso);
@@ -296,14 +317,16 @@ describe("datos y correcciones", () => {
   it("en la confirmación se corrige cualquier dato", () => {
     const c = chat();
     c.di("ortopedia, sos, 45 años, Laura Prueba Gómez 1000000020");
-    c.di("martes");
     c.foto();
     c.docs(["ORDEN", "HISTORIA"]);
     expect(c.di("no")).toBe(M.g.queCorrijo);
     expect(c.di("la cédula es 1000000021")).toContain("1000000021");
-    expect(c.di("la edad es 46 años")).toContain("46 años");
     expect(c.di("el nombre es Laura Prueba Díaz")).toContain("Laura Prueba Díaz");
-    expect(c.di("sí")).toBe(M.g.registrada);
+    expect(c.di("sí")).toContain("¿Cuál te sirve más?");
+    const fin = c.di("martes");
+    expect(fin).toContain("1000000021");
+    expect(fin).toContain("Laura Prueba Díaz");
+    expect(c.paso).toBe("FINAL");
   });
   it("dos documentos: pregunta cuál; la mamá da primero el suyo y luego el del hijo", () => {
     const c = chat();
@@ -316,6 +339,8 @@ describe("datos y correcciones", () => {
   it("nombre por partes cuando se está pidiendo", () => {
     const c = chat();
     c.di("fisioterapia primera vez, salud total");
+    c.foto();
+    c.docs(["ORDEN", "HISTORIA"]);
     c.di("cualquiera");
     expect(c.di("Juan")).toContain(M.g.faltanApellidos("Juan"));
     c.di("Prueba Gómez");
@@ -324,6 +349,8 @@ describe("datos y correcciones", () => {
   it("horario que no se atiende: lo dice y vuelve a ofrecer", () => {
     const c = chat();
     c.di("ortopedia, sos, 45 años");
+    c.foto();
+    c.docs(["ORDEN", "HISTORIA"]);
     expect(c.di("el lunes")).toContain("En ese horario no se atiende");
     expect(c.sol.preferencia_horario).toBeUndefined();
   });

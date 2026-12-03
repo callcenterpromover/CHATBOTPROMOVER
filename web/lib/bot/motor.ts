@@ -48,7 +48,7 @@ export type Paso =
 /** Lo que el bot acaba de preguntar (conversación guiada). */
 export type Espera =
   | "INTENCION" | "SERVICIO" | "MODO" | "EPS" | "EDAD" | "ULTIMA" | "PREFERENCIA" | "DATOS" | "DOCS" | "CONFIRMAR" | "CORREGIR"
-  | "OFERTA" | "MENOR" | "SIN_ESPECIALISTA" | "CIERRE" | "NADA";
+  | "OFERTA" | "MENOR" | "SIN_ESPECIALISTA" | "CIERRE" | "NADA" | "VERIFICAR" | "SIN_LECTURA";
 
 export type Datos = {
   // --- Conversación guiada ---
@@ -62,6 +62,7 @@ export type Datos = {
   sinFecha?: boolean; // no recuerda la última terapia
   especialistaAvisado?: boolean;
   documentosRevisa?: boolean; // ya envió todo y el equipo revisa los que no se identificaron
+  verificado?: boolean; // true: confirmó los datos leídos de los documentos; false: no se leyó nada que confirmar
   fallos?: number; // mensajes seguidos sin entender
   ultimoAvisoDocs?: string;
   inicio?: string; // primer mensaje: inicia el contador de espera (RB-067)

@@ -42,6 +42,7 @@ function crear(estado: Estado, ctx: Contexto) {
     else pend().alertas = [...(datos.pendiente?.alertas ?? []), a];
   };
   /** El paciente aceptó (siguió después del aviso): se crea la solicitud con lo que ya se entendió. */
+  let encolados = false; // documentos guardados antes de la aceptación que se mandan a leer ahora
   const aceptar = () => {
     if (datos.solicitudCreada) return;
     datos.solicitudCreada = true;
@@ -49,7 +50,7 @@ function crear(estado: Estado, ctx: Contexto) {
     const p = datos.pendiente;
     delete datos.pendiente;
     if (p?.campos) acciones.push({ tipo: "actualizar", campos: p.campos });
-    for (const mediaId of p?.medios ?? []) acciones.push({ tipo: "encolar", mediaId, tipoDocumento: "DESCONOCIDO" });
+    for (const mediaId of p?.medios ?? []) { acciones.push({ tipo: "encolar", mediaId, tipoDocumento: "DESCONOCIDO" }); encolados = true; }
     acciones.push(...(p?.alertas ?? []));
   };
 
@@ -84,7 +85,15 @@ function crear(estado: Estado, ctx: Contexto) {
     deducir();
     if (datos.tema === "CAMBIO") return faltanDatos().length ? "DATOS" : "NADA";
     const nadaAun = !datos.tema && !datos.modo && !datos.familia && !sol.servicio_texto && !sol.documento && !sol.nombre && !sol.eps && !docs.length;
+    if (encolados || datos.pendiente?.medios?.length) return "DOCS"; // documentos recién enviados
     if (nadaAun && !datos.pendiente?.medios?.length) return "INTENCION";
+    // Primero los documentos: el OCR lee los datos y el paciente los confirma; después se pregunta lo que falte.
+    if (sol.eps === "OTRA") return faltanDatos().length ? "DATOS" : "CIERRE";
+    if (!documentosListos() && !datos.documentosRevisa) return "DOCS";
+    if (recoleccion().tipo === "LEYENDO") return "DOCS";
+    // Se confirma lo leído si hay a quién identificar (nombre o cédula); si no, se pregunta todo.
+    if (datos.verificado === undefined) return sol.nombre || sol.documento || leido("NOMBRE") || leido("DOCUMENTO") ? "VERIFICAR" : "SIN_LECTURA";
+    deducir();
     if (!datos.familia && !sol.servicio_texto) return "SERVICIO";
     if (datos.familia && familiaDe(datos.familia).continuidad && !datos.modo) return "MODO";
     if (!sol.eps || sol.eps === "SIN_DEFINIR") return "EPS";
@@ -98,22 +107,33 @@ function crear(estado: Estado, ctx: Contexto) {
     if (datos.modo === "TERAPIA" && !sol.ultima_asistencia && !datos.sinFecha && !esEspecialista()) return "ULTIMA";
     if (s && opciones(s).length && datos.preferenciaDe !== s.id) return "PREFERENCIA";
     if (faltanDatos().length) return "DATOS";
-    if (!documentosListos() && !datos.documentosRevisa) return "DOCS";
-    return recoleccion().tipo === "LEYENDO" ? "DOCS" : "CONFIRMAR";
+    return "CONFIRMAR";
   };
 
   const pedirDocumentos = (): string => {
+    if (encolados || datos.pendiente?.medios?.length) return encolados ? M.g.leyendoEnviados : M.g.documentoGuardado;
     const r = recoleccion();
-    if (r.tipo === "LEYENDO") return M.leyendo;
+    if (r.tipo === "LEYENDO") return M.g.leyendoEnviados;
     if (r.tipo === "EN_REVISION") return M.g.documentosRevisa;
     if (datos.modo === "TERAPIA") return M.g.pedirPlan;
     if (leidos.has("ORDEN")) return M.g.falta("la historia clínica completa");
     if (leidos.has("HISTORIA")) return M.g.falta("la orden médica");
-    return M.g.pedirDocumentos;
+    return datos.modo === "CITA" || esEspecialista() ? M.g.pedirDocumentos : M.g.pedirDocumentosPrimero;
   };
 
-  const resumen = (): string => {
-    const leido = (campo: string) => (ctx.campos ?? []).find((c) => c.campo === campo && c.confianza !== "BAJA")?.valor_ocr;
+  const leido = (campo: string) => (ctx.campos ?? []).find((c) => c.campo === campo && c.confianza !== "BAJA")?.valor_ocr;
+  /** Datos del paciente que hay después de leer los documentos (los llena el OCR si estaban vacíos). */
+  const lineasLeidas = (): string[] => {
+    const eps = sol.eps && sol.eps !== "SIN_DEFINIR" ? (sol.eps_texto ?? EPS_TEXTO[sol.eps as keyof typeof EPS_TEXTO]) : null;
+    return [
+      ...(sol.nombre ?? leido("NOMBRE") ? [`• Paciente: ${sol.nombre ?? leido("NOMBRE")}`] : []),
+      ...(sol.documento ?? leido("DOCUMENTO") ? [`• Documento: ${sol.documento ?? leido("DOCUMENTO")}`] : []),
+      ...(eps ? [`• EPS: ${eps}`] : []),
+      ...(sol.servicio_texto ? [`• Servicio: ${sol.servicio_texto}`] : []),
+    ];
+  };
+
+  const lineasResumen = (): string => {
     const tipos = [leidos.has("PLAN") && "plan de tratamiento", leidos.has("ORDEN") && "orden médica", leidos.has("HISTORIA") && "historia clínica"].filter((x): x is string => !!x);
     const lineas = [
       `• Paciente: ${sol.nombre ?? leido("NOMBRE") ?? "—"}`,
@@ -125,10 +145,12 @@ function crear(estado: Estado, ctx: Contexto) {
       ...(sol.preferencia_horario ? [`• Horario que prefieres: ${sol.preferencia_horario}`] : []),
       `• Documentos: ${tipos.length ? enumerar(tipos) : "los revisa el equipo"}`,
     ];
-    return M.g.confirmar(lineas.join("\n"));
+    return lineas.join("\n");
   };
+  const resumen = (): string => M.g.confirmar(lineasResumen());
 
   const preguntar = (e: Espera): string => {
+    const antes = datos.espera;
     datos.espera = e;
     switch (e) {
       case "INTENCION":
@@ -155,10 +177,15 @@ function crear(estado: Estado, ctx: Contexto) {
         const f = faltanDatos();
         return M.g.pedirDatos(enumerar(f.length ? f : ["el número de cédula", "el nombre completo"]));
       }
-      case "DOCS":
-        return pedirDocumentos();
+      case "DOCS": {
+        // Ya los había pedido: no se repite el texto largo.
+        const p = pedirDocumentos();
+        return antes === "DOCS" && [M.g.pedirDocumentosPrimero, M.g.pedirDocumentos, M.g.pedirPlan].includes(p) ? M.g.anotadoDocs : p;
+      }
       case "CONFIRMAR":
         return resumen();
+      case "VERIFICAR":
+        return M.g.verificar(lineasLeidas().join("\n"));
       case "CORREGIR":
         return M.g.queCorrijo;
       case "OFERTA":
@@ -170,7 +197,7 @@ function crear(estado: Estado, ctx: Contexto) {
 
   /** Avanza al siguiente paso y agrega su pregunta. Algunos pasos no preguntan: resuelven y siguen. */
   const avanzar = (): { cierre?: "COMPLETA" } => {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const e = siguiente();
       if (e === "MENOR") {
         const s = servicio()!;
@@ -194,6 +221,16 @@ function crear(estado: Estado, ctx: Contexto) {
         });
         partes.push(M.g.especialistaRevisa(familiaDe(datos.familia!).nombre));
         continue;
+      }
+      if (e === "SIN_LECTURA") {
+        datos.verificado = false;
+        if (docs.some((d) => d.estado === "COMPLETADO")) partes.push(M.g.nadaLeido);
+        continue;
+      }
+      // Los datos leídos ya los confirmó: se registra con un resumen, sin volver a preguntar.
+      if (e === "CONFIRMAR" && datos.verificado === true) {
+        partes.push(M.g.registradaAsi(lineasResumen(), hayIlegibles(docs)));
+        return { cierre: "COMPLETA" };
       }
       if (e === "CIERRE") {
         partes.push(M.g.cierreOtraEps);
@@ -279,7 +316,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     if (inicio) {
       paso = "RECOLECTANDO";
       datos.pendiente = { medios: [entrada.mediaId] };
-      partes.push(M.saludo, M.g.documentoGuardado, g.preguntar("SERVICIO"));
+      partes.push(M.saludo, g.preguntar("DOCS"));
       return fin();
     }
     g.aceptar();
@@ -329,11 +366,18 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     partes.push(M.nuevaEnCurso);
     return fin();
   }
-  if (cortesia && !inicio && !["CONFIRMAR", "OFERTA"].includes(esperaba ?? "") && !(esperaba === "DOCS" && /^listo/.test(t))) return fin();
+  if (cortesia && !inicio && !(["CONFIRMAR", "VERIFICAR", "OFERTA"].includes(esperaba ?? "") && CONFIRMA.test(t)) &&!(esperaba === "DOCS" && /^listo/.test(t))) return fin();
+
+  // Un saludo a mitad de la conversación: se repite el paso pendiente, sin «no te entendí».
+  if (!inicio && paso !== "FINAL" && /^(hola|holi|buenas|buenas tardes|buenas noches|buenos dias|buen dia)$/.test(t.replace(/[^a-z ]/g, "").trim())) {
+    delete datos.espera;
+    seguir();
+    return fin();
+  }
 
   // --- Qué dice el mensaje -------------------------------------------------------------------
   const numero = /^(?:opcion |la |el )?(\d{1,2})$/.exec(t) ? Number(/(\d{1,2})$/.exec(t)![1]) : null;
-  const corrige = esCorreccion(t) || PARA_PACIENTE.test(t) || esperaba === "CONFIRMAR" || esperaba === "CORREGIR";
+  const corrige = esCorreccion(t) || PARA_PACIENTE.test(t) || esperaba === "CONFIRMAR" || esperaba === "VERIFICAR" || esperaba === "CORREGIR";
   let intencion = detectarIntencion(t) ?? (pregunta ? "ESTADO" : null);
   if (CAMBIO_CITA.test(t) || (inicio && CANCELAR.test(t))) intencion = "CAMBIO";
   let entendido = false;
@@ -446,14 +490,14 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   if (numeros.length > 1) { partes.push(M.documentoAmbiguo); entendido = true; }
   const doc = numeros.length === 1 ? numeros[0] : null;
   // Sin «me llamo…» ni cédula al lado, una línea suelta solo es un nombre si se está pidiendo el nombre.
-  const puedeSerNombre = tieneMarcadorNombre(texto) || numeros.length > 0 || esperaba === "DATOS" || esperaba === "CORREGIR" || (esperaba === undefined && !inicio);
+  const puedeSerNombre = tieneMarcadorNombre(texto) || numeros.length > 0 || esperaba === "DATOS" || esperaba === "DOCS" || esperaba === "CORREGIR" || (esperaba === undefined && !inicio);
   let leido = !puedeSerNombre || (sol.nombre && !corrige) ? null : extraerNombre(texto);
   if (!sol.nombre && datos.nombreParcial && leido && leido.split(" ").length <= 2 && clave1(leido) !== clave1(datos.nombreParcial)) {
     leido = extraerNombre(`${datos.nombreParcial} ${leido}`) ?? leido;
   }
   if (leido) delete datos.nombreParcial;
   const pila = !sol.nombre && !leido && puedeSerNombre && !entendido ? extraerNombreDePila(texto) : null;
-  if (pila) { datos.nombreParcial = pila; if (esperaba === "DATOS") { partes.push(M.g.faltanApellidos(pila)); entendido = true; } }
+  if (pila) { datos.nombreParcial = pila; if (esperaba === "DATOS") { partes.push(M.g.faltanApellidos(pila)); entendido = true; } else if (esperaba === "DOCS") entendido = true; }
   const nombre = leido && leido !== sol.nombre ? leido : null;
   if (doc || nombre) {
     const habia = (doc && sol.documento) || (nombre && sol.nombre);
@@ -464,7 +508,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
       acciones.push({ tipo: "alerta", codigo: "DATO_CORREGIDO", detalle: "El paciente corrigió la cédula o el nombre con la solicitud ya completa. Verificar los datos." });
       return fin();
     }
-    if (habia && esperaba !== "CONFIRMAR" && esperaba !== "CORREGIR") partes.push(M.datoCorregido);
+    if (habia && esperaba !== "CONFIRMAR" && esperaba !== "VERIFICAR" && esperaba !== "CORREGIR") partes.push(M.datoCorregido);
   }
 
   // --- Solicitud ya registrada ---------------------------------------------------------------
@@ -494,7 +538,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   }
   if (intencion === "ESTADO" && !eligioServicio && !doc && !nombre) {
     if (!eraCreada) partes.push(M.g.estadoSinSolicitud, inicio || esperaba === "INTENCION" ? g.preguntar("INTENCION") : g.preguntar(esperaba ?? "INTENCION"));
-    else { if (g.siguiente() !== "NADA") partes.push(M.g.vasAsi); seguir(); }
+    else { if (g.siguiente() !== "NADA") partes.push(M.g.vasAsi); delete datos.espera; seguir(); } // repite el paso completo
     return fin();
   }
   if (esperaba === "OFERTA") {
@@ -520,7 +564,12 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     partes.push(hayIlegibles(ctx.documentos ?? []) ? M.g.registradaConIlegible : M.g.registrada);
     return fin();
   }
-  if (esperaba === "CONFIRMAR" && NIEGA.test(t) && !entendido) {
+  // Datos leídos de los documentos: SÍ los da por buenos; NO pide qué corregir (y se vuelven a mostrar).
+  if (esperaba === "VERIFICAR" && CONFIRMA.test(t) && !doc && !nombre && !eps && !eligioServicio && edad === null) {
+    datos.verificado = true;
+    entendido = true;
+  }
+  if ((esperaba === "CONFIRMAR" || esperaba === "VERIFICAR") && NIEGA.test(t) && !entendido) {
     partes.push(g.preguntar("CORREGIR"));
     return fin();
   }
@@ -534,7 +583,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     }
   }
   if (esperaba === "DOCS") {
-    if (!pregunta && /^(listo|ya|eso es todo|ya envie todo|es todo)\b/.test(t)) {
+    if (!pregunta && (/^(listo|ya|eso es todo|ya envie todo|es todo)\b/.test(t) || CONFIRMA.test(t))) {
       entendido = true;
       if (g.recoleccion().tipo === "EN_REVISION") datos.documentosRevisa = true;
     }
