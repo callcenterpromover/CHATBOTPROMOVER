@@ -360,6 +360,13 @@ def test_nombre_sin_letras_sueltas_al_final():
     assert ex.valor("NOMBRE") == "LAURA PRUEBA VEINTE"
 
 
+def test_tipo_de_paciente_no_es_el_nombre():
+    # «TIPO DE PACIENTE: CONSULTA EXTERNA», partido por el OCR; el nombre real viene después.
+    ex = extraer("HISTORIA CLINICA\nTipo de paciente: CON ULTA EXTERNA NO\nNombre del paciente: LAURA PRUEBA VEINTE")
+    assert ex.valor("NOMBRE") == "LAURA PRUEBA VEINTE"
+    assert extraer("HISTORIA CLINICA\nPaciente: CONSULTA EXTERNA").valor("NOMBRE") is None
+
+
 # ---------------------------------------------------------------- calibración 2026-11
 
 @pytest.mark.parametrize("texto,categoria", [

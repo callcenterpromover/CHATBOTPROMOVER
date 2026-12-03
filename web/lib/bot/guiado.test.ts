@@ -328,6 +328,28 @@ describe("datos y correcciones", () => {
     expect(fin).toContain("Laura Prueba Díaz");
     expect(c.paso).toBe("FINAL");
   });
+  it("«corrige el nombre» sin el valor: pregunta el nombre correcto (también ya registrada)", () => {
+    const c = chat();
+    c.di("cita de fonoaudiología, salud total");
+    c.foto();
+    expect(c.docs(["ORDEN", "HISTORIA"], { nombre: "Con Ulta Externa No", documento: "1000000053" })).toContain("Con Ulta Externa No");
+    for (const x of ["Corrige el nombre", "Paciente", "El nombre del paciente"]) {
+      expect(c.di(x), x).toBe(M.g.corregirCampo.nombre);
+    }
+    const r = c.di("Laura Prueba Díaz");
+    expect(r).toContain("Laura Prueba Díaz");
+    expect(r).toContain("¿Es correcto?");
+    expect(c.di("la cédula está mala")).toBe(M.g.corregirCampo.documento);
+    expect(c.di("1000000054")).toContain("1000000054");
+    expect(c.di("sí")).toContain(M.edad);
+    c.di("40");
+    expect(c.di("cualquiera")).toContain("Así quedó tu solicitud");
+    expect(c.paso).toBe("FINAL");
+    expect(c.di("El nombre está malo")).toBe(M.g.corregirCampo.nombre);
+    expect(c.di("Laura Prueba Mesa")).toBe(M.datoCorregido);
+    expect(c.sol.nombre).toBe("Laura Prueba Mesa");
+    expect(c.alertas()).toContain("DATO_CORREGIDO");
+  });
   it("dos documentos: pregunta cuál; la mamá da primero el suyo y luego el del hijo", () => {
     const c = chat();
     c.di("fonoaudiología primera vez");

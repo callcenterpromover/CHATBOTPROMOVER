@@ -511,13 +511,27 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     if (habia && esperaba !== "CONFIRMAR" && esperaba !== "VERIFICAR" && esperaba !== "CORREGIR") partes.push(M.datoCorregido);
   }
 
+  // --- Dice qué dato está mal sin dar el valor: se pregunta ese dato ----------------------------
+  const campoMal = !doc && !nombre && !eps && !eligioServicio && edad === null
+    ? (/\b(nombre|paciente|apellidos?)\b/.test(t) ? "nombre" : /\b(cedula|documento|identificacion)\b/.test(t) ? "documento" : /\beps\b/.test(t) ? "eps" : /\bservicio\b/.test(t) ? "servicio" : null)
+    : null;
+  if (campoMal && (["VERIFICAR", "CONFIRMAR", "CORREGIR"].includes(esperaba ?? "") || paso === "FINAL" || esCorreccion(t) || /\b(mal|malo|mala|equivocad[oa]|error|incorrect[oa])\b/.test(t))) {
+    datos.espera = "CORREGIR";
+    partes.push(M.g.corregirCampo[campoMal]);
+    return fin();
+  }
+
   // --- Solicitud ya registrada ---------------------------------------------------------------
   if (paso === "FINAL") {
     if (intencion === "CAMBIO") { acciones.push(ALERTA_CAMBIO_CITA); partes.push(M.cambioCita); }
     else if (intencion === "HORARIOS") g.informarHorarios();
     else if (intencion === "REQUISITOS") partes.push(M.g.requisitos);
     else if (esperaba === "SERVICIO" || esperaba === "EPS") { if (datos.consulta) g.informarHorarios(); }
-    else if (!partes.length) partes.push(sol.eps === "OTRA" ? M.g.cierreOtraEps : M.solicitudCompleta);
+    else if (esperaba === "CORREGIR" && entendido && !partes.length) {
+      partes.push(M.datoCorregido);
+      acciones.push({ tipo: "alerta", codigo: "DATO_CORREGIDO", detalle: "El paciente corrigió un dato con la solicitud ya completa. Verificar los datos." });
+      delete datos.espera;
+    } else if (!partes.length) partes.push(sol.eps === "OTRA" ? M.g.cierreOtraEps : M.solicitudCompleta);
     return fin();
   }
 

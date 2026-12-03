@@ -192,6 +192,12 @@ export const M = {
     recibiOtro: "Recibí tu documento.",
     unaNoSeLee: "Una de las fotos no se puede leer. Si no la has reenviado, envíala de nuevo con buena luz y enfocada.",
     confirmar: (lineas: string) => `Esto es lo que tengo:\n${lineas}\n\n¿Está correcto? Responde *SÍ* o dime qué corrijo.`,
+    corregirCampo: {
+      nombre: "¿Cuál es el nombre completo correcto del paciente?",
+      documento: "¿Cuál es el número de documento correcto del paciente?",
+      eps: "¿Cuál es la EPS correcta del paciente? Escribe Salud Total o SOS.",
+      servicio: "¿Cuál es el servicio correcto? Escríbelo como aparece en la orden.",
+    },
     queCorrijo: "¿Qué dato corrijo? Escríbelo con el valor correcto, por ejemplo: «la cédula es 1000000020» o «la EPS es SOS».",
     preferenciaAnotada: (p: string) => `Anotado: ${p.charAt(0).toLowerCase() + p.slice(1)}.`,
     horarioNoDisponible: (servicio: string) => `En ese horario no se atiende ${servicio}.`,

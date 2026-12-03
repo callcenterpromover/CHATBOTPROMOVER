@@ -221,8 +221,11 @@ def extraer(texto: str) -> Extraccion:
         ).strip()
         # Letras sueltas al final: restos de «C.C.» o «T.I.» cortados por el OCR («LAURA PRUEBA VEINTE C»).
         nombre = re.sub(r"(?:\s+[A-Z])+$", "", nombre)
+        # «TIPO DE PACIENTE: CONSULTA EXTERNA» (el OCR lo parte en «CON ULTA EXTERNA») no es un nombre.
         if len(nombre.split()) >= 2 and not re.search(
-            r"PROMOVER|SALUD|AMBULATORIO|AFILIADO|PLAN |IPS|CLINICA|EPS|TERAPIAS", nombre
+            r"PROMOVER|SALUD|AMBULATORIO|AFILIADO|PLAN |IPS|CLINICA|EPS|TERAPIAS|EXTERN|CONSULTA|ULTA\b"
+            r"|HOSPITALI|URGENCIA|PARTICULAR|CONTRIBUTIV|SUBSIDIAD|COTIZANTE|BENEFICIARIO|SERVICIO|ESPECIALIDAD",
+            nombre,
         ):
             r.campos.append(Campo("NOMBRE", nombre, "MEDIA"))
             break
