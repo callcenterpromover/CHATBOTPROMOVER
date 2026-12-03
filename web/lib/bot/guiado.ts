@@ -631,6 +631,12 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     partes.push(M.g.noLoLeo);
     delete datos.espera;
   }
+  // «No» cuando se piden el nombre y la cédula: se explica por qué hacen falta.
+  if (!entendido && !inicio && esperaba === "DATOS" && NIEGA.test(t)) {
+    entendido = true;
+    partes.push(M.g.datosNecesarios);
+    delete datos.espera;
+  }
 
   if (!entendido && !inicio) {
     datos.fallos = (datos.fallos ?? 0) + 1;

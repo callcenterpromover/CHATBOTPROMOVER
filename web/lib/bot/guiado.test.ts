@@ -6,7 +6,7 @@ import { detectarEdad, detectarEps, detectarFechaNacimiento, edadEn, detectarFam
 import { M } from "./mensajes";
 import { ESTADO_INICIAL, procesar, type Accion, type CamposSolicitud, type Entrada, type Estado, type SolicitudContexto } from "./motor";
 import type { DocumentoRecibido } from "./recoleccion";
-import { ES_NUEVA, normalizar } from "./texto";
+import { ES_NUEVA, normalizar, REFIERE_FOTO } from "./texto";
 
 const AHORA = "2026-11-15T10:00:00.000Z";
 
@@ -368,6 +368,24 @@ describe("datos y correcciones", () => {
     const r = c.di("Se ve en la foto");
     expect(r).toContain(M.g.noLoLeo);
     expect(r).not.toContain(M.g.noEntiendo);
+    for (const frase of ["Imbécil en el plan de tratamiento dice", "Léelo, está el nombre y la cédula"]) {
+      expect(REFIERE_FOTO.test(normalizar(frase))).toBe(true);
+    }
+  });
+  it("«No» cuando pide nombre y cédula: explica que los necesita", () => {
+    const c = chat();
+    c.di("hola");
+    c.di("2");
+    c.foto();
+    c.docs(["PLAN"]);
+    c.di("1");
+    c.di("sos");
+    let r = c.di("hace 3 días");
+    if (!r.includes("cédula")) r = c.di("1"); // con horarios cargados, antes pregunta la franja
+    expect(r).toContain("cédula");
+    const no = c.di("No");
+    expect(no).toContain(M.g.datosNecesarios);
+    expect(no).not.toContain(M.g.noEntiendo);
   });
   it("«quiero sacar otra» o «Neuva» abren una solicitud nueva", () => {
     expect(ES_NUEVA.test(normalizar("Listo gracias quiero sacar otra"))).toBe(true);
