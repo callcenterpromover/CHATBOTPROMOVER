@@ -288,6 +288,12 @@ def extraer(texto: str) -> Extraccion:
         r.fecha_vencimiento_texto = crudo
         r.campos.append(Campo("FECHA_VENCIMIENTO", f.isoformat() if f else crudo, "ALTA" if f else "BAJA"))
 
+    # Fecha de nacimiento: el bot la usa en lugar de preguntar la edad. Solo si es clara y pasada.
+    if m := re.search(rf"(?:FECHA (?:DE )?NACIMIENTO|F\.? ?(?:DE )?NAC\w*|FEC\.? ?NAC\w*|NACIMIENTO)[^\d\n]{{0,20}}{_FECHA}", t):
+        f = interpretar_fecha(m[1])
+        if f and 1900 <= f.year and f <= date.today():
+            r.campos.append(Campo("FECHA_NACIMIENTO", f.isoformat(), "ALTA"))
+
     if m := re.search(
         r"(?:NUMERO (?:DE )?(?:ORDEN|AUTORIZACION)|ORDEN MEDICA|CONSECUTIVO|DP ANTERIOR"
         r"|(?:AUTORIZACION|ORDEN|OPS)\s*(?:N[O°º.]{0,2}|NUMERO|#))\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-]{3,19})\b",

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { CATALOGO_PRUEBA } from "../horarios.prueba";
 import { despuesDeDocumentos } from "./guiado";
-import { detectarEdad, detectarEps, detectarFamilia, detectarIntencion, detectarPreferencia } from "./intencion";
+import { detectarEdad, detectarEps, detectarFechaNacimiento, edadEn, detectarFamilia, detectarIntencion, detectarPreferencia } from "./intencion";
 import { M } from "./mensajes";
 import { ESTADO_INICIAL, procesar, type Accion, type CamposSolicitud, type Entrada, type Estado, type SolicitudContexto } from "./motor";
 import type { DocumentoRecibido } from "./recoleccion";
@@ -60,12 +60,13 @@ describe("diálogos completos", () => {
     c.foto();
     const r = c.docs(["ORDEN", "HISTORIA"], { nombre: "Laura Prueba Gómez", documento: "1000000020", eps: "SOS", servicio_texto: "Ortopedia" });
     for (const x of ["Recibí la orden médica y la historia clínica", "Laura Prueba Gómez", "1000000020", "SOS", "Ortopedia", "¿Es correcto?"]) expect(r).toContain(x);
-    expect(c.di("sí")).toContain(M.edad);
-    expect(c.di("45")).toContain("Martes, de 7:00 a. m. a 12:00 p. m.");
+    expect(c.di("sí")).toContain(M.g.fechaNacimiento);
+    expect(c.di("45")).toContain(M.g.fechaNacimiento); // la edad no sirve: se pide la fecha
+    expect(c.di("15/03/1981")).toContain("Martes, de 7:00 a. m. a 12:00 p. m.");
     const fin = c.di("el martes");
     for (const x of ["Así quedó tu solicitud", "Laura Prueba Gómez", "Martes", "todavía no está confirmada"]) expect(fin.toLowerCase()).toContain(x.toLowerCase());
     expect(c.paso).toBe("FINAL");
-    expect(c.sol).toMatchObject({ documento: "1000000020", nombre: "Laura Prueba Gómez", eps: "SOS", servicio_cita_id: 6, edad: 45, preferencia_horario: "Martes" });
+    expect(c.sol).toMatchObject({ documento: "1000000020", nombre: "Laura Prueba Gómez", eps: "SOS", servicio_cita_id: 6, edad: 45, fecha_nacimiento: "1981-03-15", preferencia_horario: "Martes" });
   });
 
   it("lo que el paciente ya dijo no se vuelve a preguntar", () => {
@@ -266,7 +267,8 @@ describe("casos que atiende el equipo", () => {
     expect(c.di("ortopedia sos para mi hijo de 12 años")).toContain(M.g.pedirDocumentos);
     c.foto();
     c.docs(["ORDEN", "HISTORIA"], { nombre: "Tomás Prueba Gil", documento: "1100000040" });
-    expect(c.di("sí")).toContain(M.g.menorEspecialista(16));
+    expect(c.di("sí")).toContain(M.g.fechaNacimiento); // «12 años» no se toma: se pide la fecha
+    expect(c.di("2 de mayo de 2014")).toContain(M.g.menorEspecialista(16));
     expect(c.di("fonoaudiología")).toContain("te ayudo con fonoaudiología");
     expect(c.alertas()).toEqual(["MENOR_EDAD_ESPECIALISTA"]);
   });
@@ -316,7 +318,7 @@ describe("casos que atiende el equipo", () => {
 describe("datos y correcciones", () => {
   it("en la confirmación se corrige cualquier dato", () => {
     const c = chat();
-    c.di("ortopedia, sos, 45 años, Laura Prueba Gómez 1000000020");
+    c.di("ortopedia, sos, nació el 15/03/1981, Laura Prueba Gómez 1000000020");
     c.foto();
     c.docs(["ORDEN", "HISTORIA"]);
     expect(c.di("no")).toBe(M.g.queCorrijo);
@@ -327,6 +329,16 @@ describe("datos y correcciones", () => {
     expect(fin).toContain("1000000021");
     expect(fin).toContain("Laura Prueba Díaz");
     expect(c.paso).toBe("FINAL");
+  });
+  it("fecha de nacimiento leída por el OCR: se confirma y no se pregunta", () => {
+    const c = chat();
+    c.di("cita de ortopedia");
+    c.foto();
+    const r = c.docs(["ORDEN", "HISTORIA"], { nombre: "Laura Prueba Gómez", documento: "1000000020", eps: "SOS", fecha_nacimiento: "1981-03-15" });
+    expect(r).toContain("Fecha de nacimiento: 15/03/1981");
+    const sig = c.di("sí");
+    expect(sig).not.toContain(M.g.fechaNacimiento);
+    expect(sig).toContain("Martes, de 7:00 a. m. a 12:00 p. m.");
   });
   it("«Sí, pero ¿de qué es la cita?»: confirma y pregunta el servicio que no encontró", () => {
     const c = chat();
@@ -351,8 +363,8 @@ describe("datos y correcciones", () => {
     expect(r).toContain("¿Es correcto?");
     expect(c.di("la cédula está mala")).toBe(M.g.corregirCampo.documento);
     expect(c.di("1000000054")).toContain("1000000054");
-    expect(c.di("sí")).toContain(M.edad);
-    c.di("40");
+    expect(c.di("sí")).toContain(M.g.fechaNacimiento);
+    c.di("15-03-1986");
     expect(c.di("cualquiera")).toContain("Así quedó tu solicitud");
     expect(c.paso).toBe("FINAL");
     expect(c.di("El nombre está malo")).toBe(M.g.corregirCampo.nombre);
@@ -380,7 +392,7 @@ describe("datos y correcciones", () => {
   });
   it("horario que no se atiende: lo dice y vuelve a ofrecer", () => {
     const c = chat();
-    c.di("ortopedia, sos, 45 años");
+    c.di("ortopedia, sos, fecha de nacimiento 15/03/1981");
     c.foto();
     c.docs(["ORDEN", "HISTORIA"]);
     expect(c.di("el lunes")).toContain("En ese horario no se atiende");
@@ -402,6 +414,15 @@ describe("intenciones", () => {
     expect(detectarEps(t("Comfandi"))).toBe("SOS");
     expect(detectarEps(t("antes tenía Salud Total"))).toBeNull();
     expect(detectarEdad(t("tiene 8 años"), false)).toBe(8);
+    expect(detectarFechaNacimiento("nació el 15/03/1981", AHORA, false)).toBe("1981-03-15");
+    expect(detectarFechaNacimiento("15/03/1981", AHORA, false)).toBeNull(); // sin «nació» puede ser otra fecha
+    expect(detectarFechaNacimiento("15-3-81", AHORA, true)).toBe("1981-03-15");
+    expect(detectarFechaNacimiento("2 de mayo del 2014", AHORA, true)).toBe("2014-05-02");
+    expect(detectarFechaNacimiento("31/02/1990", AHORA, true)).toBeNull();
+    expect(detectarFechaNacimiento("01/01/2030", AHORA, true)).toBeNull();
+    expect(detectarFechaNacimiento("45", AHORA, true)).toBeNull();
+    expect(edadEn("1981-03-15", AHORA)).toBe(45);
+    expect(edadEn("1981-12-01", AHORA)).toBe(44);
     expect(detectarEdad(t("hace 2 meses"), true)).toBeNull();
     expect(detectarEdad("45", false)).toBeNull();
     const orto = CATALOGO_PRUEBA.servicios.find((s) => s.codigo === "ORTOPEDIA")!;

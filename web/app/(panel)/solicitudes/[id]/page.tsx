@@ -106,7 +106,7 @@ export default async function PaginaSolicitud({ params, searchParams }: PageProp
     admin
       ? supabase.from("operadores").select("user_id, nombre").eq("activo", true).order("nombre")
       : Promise.resolve({ data: [] as { user_id: string; nombre: string }[] }),
-    supabase.from("solicitudes").select("ultima_asistencia, servicio_cita:servicios_cita(*)").eq("id", id).maybeSingle(),
+    supabase.from("solicitudes").select("ultima_asistencia, fecha_nacimiento, servicio_cita:servicios_cita(*)").eq("id", id).maybeSingle(),
     supabase.from("ips_sos").select("*"),
     supabase.from("lineamientos_generales").select("*"),
     // Anterior / siguiente dentro de mi bandeja (mismo orden que la lista: la más antigua primero).
@@ -116,6 +116,7 @@ export default async function PaginaSolicitud({ params, searchParams }: PageProp
   ]);
   const servicioCita = (agenda?.servicio_cita ?? null) as unknown as ServicioCita | null;
   const ultimaAsistencia = (agenda as { ultima_asistencia?: string | null } | null)?.ultima_asistencia ?? null;
+  const fechaNacimiento = (agenda as { fecha_nacimiento?: string | null } | null)?.fecha_nacimiento ?? null;
   const aVerificar = verificaciones({
     servicio: servicioCita,
     eps: s.eps,
@@ -160,7 +161,10 @@ export default async function PaginaSolicitud({ params, searchParams }: PageProp
             {s.edad != null ? (
               <>
                 <span aria-hidden="true" className="text-slate-300">·</span>
-                <span className="cifras">{s.edad} años</span>
+                <span className="cifras">
+                  {fechaNacimiento ? `Nació el ${fechaNacimiento.split("-").reverse().join("/")} · ` : ""}
+                  {s.edad} años
+                </span>
               </>
             ) : null}
             <span aria-hidden="true" className="text-slate-300">·</span>

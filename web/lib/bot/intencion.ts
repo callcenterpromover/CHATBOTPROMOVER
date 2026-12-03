@@ -87,6 +87,41 @@ export function detectarEdad(t: string, soloNumero: boolean): number | null {
   return n >= 0 && n <= 120 ? n : null;
 }
 
+// ------------------------------------------------------------------ fecha de nacimiento
+
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+/**
+ * Fecha de nacimiento en «15/03/1980», «15-3-80», «1980-03-15» o «15 de marzo de 1980» (ISO, o null).
+ * Sin `sinRotulo`, solo si el texto dice «nació» o «nacimiento» (otra fecha suele ser la última terapia).
+ */
+export function detectarFechaNacimiento(texto: string, ahora: string, sinRotulo: boolean): string | null {
+  const t = texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  if (!sinRotulo && !/\bnac(io|i|imiento|ida|ido)\b/.test(t)) return null;
+  let d: number, m: number, a: number;
+  let x: RegExpExecArray | null;
+  if ((x = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/.exec(t))) [a, m, d] = [Number(x[1]), Number(x[2]), Number(x[3])];
+  else if ((x = /\b(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{4}|\d{2})\b/.exec(t))) [d, m, a] = [Number(x[1]), Number(x[2]), Number(x[3])];
+  else if ((x = new RegExp(`\\b(\\d{1,2}) de (${MESES.join("|")}) (?:de |del )?(\\d{4})\\b`).exec(t))) [d, m, a] = [Number(x[1]), MESES.indexOf(x[2]) + 1, Number(x[3])];
+  else return null;
+  const hoy = new Date(ahora);
+  if (a < 100) a += a > hoy.getUTCFullYear() % 100 ? 1900 : 2000;
+  const f = new Date(Date.UTC(a, m - 1, d));
+  if (f.getUTCMonth() !== m - 1 || f.getUTCDate() !== d || a < 1900 || f > hoy) return null;
+  return f.toISOString().slice(0, 10);
+}
+
+/** Años cumplidos a la fecha `ahora`. */
+export function edadEn(fechaNacimiento: string, ahora: string): number {
+  const [a, m, d] = fechaNacimiento.split("-").map(Number);
+  const hoy = new Date(ahora);
+  const cumplio = hoy.getUTCMonth() + 1 > m || (hoy.getUTCMonth() + 1 === m && hoy.getUTCDate() >= d);
+  return hoy.getUTCFullYear() - a - (cumplio ? 0 : 1);
+}
+
+/** 1980-03-15 → 15/03/1980 */
+export const fechaCorta = (iso: string) => iso.split("-").reverse().join("/");
+
 // ------------------------------------------------------------------ horarios
 
 /** «Lunes a viernes, de 7:00 a 8:30 a. m.» por cada rango; niños y adultos aparte si no se sabe la edad. */

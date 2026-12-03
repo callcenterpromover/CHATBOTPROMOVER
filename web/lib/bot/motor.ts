@@ -97,6 +97,7 @@ export type CamposSolicitud = {
   servicio_texto?: string;
   servicio_cita_id?: number;
   edad?: number;
+  fecha_nacimiento?: string; // ISO; la edad se calcula de ella
   terapia_previa?: "SI" | "NO" | "NO_SABE";
   ultima_asistencia?: string;
   plan_estado?: "REQUERIDO_PENDIENTE";
@@ -121,6 +122,7 @@ export type SolicitudContexto = {
   servicio_texto?: string | null;
   servicio_cita_id?: number | null;
   edad?: number | null;
+  fecha_nacimiento?: string | null;
   historia_estado?: string | null;
   ultima_asistencia?: string | null;
   preferencia_horario?: string | null;

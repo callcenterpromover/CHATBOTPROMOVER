@@ -360,6 +360,12 @@ def test_nombre_sin_letras_sueltas_al_final():
     assert ex.valor("NOMBRE") == "LAURA PRUEBA VEINTE"
 
 
+def test_fecha_de_nacimiento():
+    assert extraer("HISTORIA CLINICA\nFecha de nacimiento: 15/03/1966").valor("FECHA_NACIMIENTO") == "1966-03-15"
+    assert extraer("HISTORIA CLINICA\nF. Nacimiento: 2 DE MAYO DE 2015").valor("FECHA_NACIMIENTO") == "2015-05-02"
+    assert extraer("HISTORIA CLINICA\nFecha de atencion: 15/03/2026").valor("FECHA_NACIMIENTO") is None
+
+
 def test_tipo_de_paciente_no_es_el_nombre():
     # «TIPO DE PACIENTE: CONSULTA EXTERNA», partido por el OCR; el nombre real viene después.
     ex = extraer("HISTORIA CLINICA\nTipo de paciente: CON ULTA EXTERNA NO\nNombre del paciente: LAURA PRUEBA VEINTE")

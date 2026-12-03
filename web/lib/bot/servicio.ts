@@ -12,7 +12,7 @@ import type { CampoLeido, DocumentoRecibido } from "./recoleccion";
 import { ESTADO_INICIAL, procesar, type Accion, type Canal, type Datos, type Entrada, type Estado, type Paso } from "./motor";
 
 const MAX_DOCUMENTOS_POR_SOLICITUD = 30;
-const COLUMNAS_SOLICITUD = "documento, nombre, eps, eps_texto, servicio_texto, servicio_cita_id, edad, historia_estado, ultima_asistencia, preferencia_horario";
+const COLUMNAS_SOLICITUD = "documento, nombre, eps, eps_texto, servicio_texto, servicio_cita_id, edad, fecha_nacimiento, historia_estado, ultima_asistencia, preferencia_horario";
 
 type Conversacion = { telefono: string; solicitud_id: string | null; paso: Paso; datos: Datos };
 

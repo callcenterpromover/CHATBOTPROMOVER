@@ -226,6 +226,8 @@ def evaluar(
                 cambios["nombre"] = c.valor.title()
             elif c.campo == "EPS" and solicitud.get("eps") in (None, "SIN_DEFINIR"):
                 cambios["eps"] = c.valor
+            elif c.campo == "FECHA_NACIMIENTO" and not solicitud.get("fecha_nacimiento"):
+                cambios["fecha_nacimiento"] = c.valor
             elif c.campo == "SERVICIO" and tipo in ("ORDEN", "AUTORIZACION", "PLAN") and not solicitud.get("servicio_texto"):
                 cambios["servicio_texto"] = c.valor.capitalize()
 

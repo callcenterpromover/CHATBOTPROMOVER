@@ -6,7 +6,7 @@
 import { franjasPara, opcionesPaciente, type ServicioCita } from "../horarios";
 import { DIAS_MAX_INASISTENCIA, diasDesde, interpretarUltimaAsistencia } from "./flujo";
 import {
-  detectarEdad, detectarEps, detectarFamilia, detectarIntencion, detectarPreferencia, FAMILIAS, familiaDe,
+  detectarEps, detectarFechaNacimiento, edadEn, fechaCorta, detectarFamilia, detectarIntencion, detectarPreferencia, FAMILIAS, familiaDe,
   familiasDisponibles, horariosDe, serviciosDe, type Familia,
 } from "./intencion";
 import { M } from "./mensajes";
@@ -29,6 +29,9 @@ function crear(estado: Estado, ctx: Contexto) {
   const docs = ctx.documentos ?? [];
   // Vista de la solicitud; antes de la aceptación, lo entendido vive en datos.pendiente.
   const sol: NonNullable<SolicitudContexto> = { ...(ctx.solicitud ?? {}), ...(datos.pendiente?.campos ?? {}) };
+  // La edad sale de la fecha de nacimiento (escrita o leída por el OCR), nunca se pregunta.
+  sol.fecha_nacimiento ??= (ctx.campos ?? []).find((c) => c.campo === "FECHA_NACIMIENTO" && c.confianza === "ALTA")?.valor_ocr ?? null;
+  if (sol.fecha_nacimiento) sol.edad = edadEn(sol.fecha_nacimiento, ctx.ahora);
 
   const pend = () => (datos.pendiente = { ...(datos.pendiente ?? {}) });
   const guardar = (campos: CamposSolicitud) => {
@@ -99,7 +102,7 @@ function crear(estado: Estado, ctx: Contexto) {
     if (!sol.eps || sol.eps === "SIN_DEFINIR") return "EPS";
     if (sol.eps === "OTRA") return faltanDatos().length ? "DATOS" : "CIERRE";
     const s = servicio();
-    if (s && sol.edad == null && (s.por_grupo_edad || s.edad_minima != null)) return "EDAD";
+    if (s && !sol.fecha_nacimiento && (s.por_grupo_edad || s.edad_minima != null)) return "EDAD";
     if (s && s.edad_minima != null && sol.edad != null && sol.edad < s.edad_minima) return "MENOR";
     if (datos.familia && esEspecialista() && cat && !s && !datos.especialistaAvisado) return "SIN_ESPECIALISTA";
     if (s && sol.servicio_cita_id !== s.id) guardar({ servicio_cita_id: s.id, servicio_texto: s.nombre });
@@ -128,6 +131,7 @@ function crear(estado: Estado, ctx: Contexto) {
     return [
       ...(sol.nombre ?? leido("NOMBRE") ? [`• Paciente: ${sol.nombre ?? leido("NOMBRE")}`] : []),
       ...(sol.documento ?? leido("DOCUMENTO") ? [`• Documento: ${sol.documento ?? leido("DOCUMENTO")}`] : []),
+      ...(sol.fecha_nacimiento ? [`• Fecha de nacimiento: ${fechaCorta(sol.fecha_nacimiento)}`] : []),
       `• EPS: ${eps ?? "no la encontré; te la pregunto después"}`,
       `• Servicio: ${sol.servicio_texto ?? (datos.familia ? familiaDe(datos.familia).nombre : "no lo encontré; te lo pregunto después")}`,
     ];
@@ -140,7 +144,7 @@ function crear(estado: Estado, ctx: Contexto) {
       `• Documento: ${sol.documento ?? leido("DOCUMENTO") ?? "—"}`,
       `• EPS: ${sol.eps_texto ?? EPS_TEXTO[sol.eps as keyof typeof EPS_TEXTO] ?? "—"}`,
       `• Servicio: ${sol.servicio_texto ?? "—"}`,
-      ...(sol.edad != null ? [`• Edad: ${sol.edad} años`] : []),
+      ...(sol.fecha_nacimiento ? [`• Fecha de nacimiento: ${fechaCorta(sol.fecha_nacimiento)}`] : []),
       ...(sol.ultima_asistencia ? [`• Última terapia: ${sol.ultima_asistencia.split("-").reverse().join("/")}`] : []),
       ...(sol.preferencia_horario ? [`• Horario que prefieres: ${sol.preferencia_horario}`] : []),
       `• Documentos: ${tipos.length ? enumerar(tipos) : "los revisa el equipo"}`,
@@ -165,7 +169,7 @@ function crear(estado: Estado, ctx: Contexto) {
       case "EPS":
         return M.eps;
       case "EDAD":
-        return M.edad;
+        return M.g.fechaNacimiento;
       case "ULTIMA":
         return M.ultimaAsistencia;
       case "PREFERENCIA": {
@@ -437,8 +441,9 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     entendido = true;
   }
   // Edad
-  const edad = esperaba === "ULTIMA" ? null : detectarEdad(t, esperaba === "EDAD");
-  if (edad !== null && (sol.edad == null || corrige || esperaba === "EDAD")) { g.guardar({ edad }); entendido = true; }
+  // Fecha de nacimiento (no se pregunta ni se toma la edad): la edad se calcula de ella.
+  const edad = esperaba === "ULTIMA" ? null : detectarFechaNacimiento(texto, ctx.ahora, esperaba === "EDAD" || esperaba === "CORREGIR");
+  if (edad !== null && (!sol.fecha_nacimiento || corrige || esperaba === "EDAD")) { g.guardar({ fecha_nacimiento: edad, edad: edadEn(edad, ctx.ahora) }); entendido = true; }
   // Última terapia
   if (esperaba === "ULTIMA") {
     if (NO_SE.test(t) || t === "no recuerdo") {
@@ -513,7 +518,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
 
   // --- Dice qué dato está mal sin dar el valor: se pregunta ese dato ----------------------------
   const campoMal = !doc && !nombre && !eps && !eligioServicio && edad === null
-    ? (/\b(nombre|paciente|apellidos?)\b/.test(t) ? "nombre" : /\b(cedula|documento|identificacion)\b/.test(t) ? "documento" : /\beps\b/.test(t) ? "eps" : /\bservicio\b/.test(t) ? "servicio" : null)
+    ? (/\bnacimiento\b/.test(t) ? "nacimiento" : /\b(nombre|paciente|apellidos?)\b/.test(t) ? "nombre" : /\b(cedula|documento|identificacion)\b/.test(t) ? "documento" : /\beps\b/.test(t) ? "eps" : /\bservicio\b/.test(t) ? "servicio" : null)
     : null;
   if (campoMal && (["VERIFICAR", "CONFIRMAR", "CORREGIR"].includes(esperaba ?? "") || paso === "FINAL" || esCorreccion(t) || /\b(mal|malo|mala|equivocad[oa]|error|incorrect[oa])\b/.test(t))) {
     datos.espera = "CORREGIR";

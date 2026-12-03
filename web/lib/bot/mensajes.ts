@@ -192,7 +192,9 @@ export const M = {
     recibiOtro: "Recibí tu documento.",
     unaNoSeLee: "Una de las fotos no se puede leer. Si no la has reenviado, envíala de nuevo con buena luz y enfocada.",
     confirmar: (lineas: string) => `Esto es lo que tengo:\n${lineas}\n\n¿Está correcto? Responde *SÍ* o dime qué corrijo.`,
+    fechaNacimiento: "¿Cuál es la fecha de nacimiento del paciente? Escríbela así: 15/03/1980.",
     corregirCampo: {
+      nacimiento: "¿Cuál es la fecha de nacimiento correcta del paciente? Escríbela así: 15/03/1980.",
       nombre: "¿Cuál es el nombre completo correcto del paciente?",
       documento: "¿Cuál es el número de documento correcto del paciente?",
       eps: "¿Cuál es la EPS correcta del paciente? Escribe Salud Total o SOS.",
