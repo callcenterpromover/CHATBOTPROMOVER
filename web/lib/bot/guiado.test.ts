@@ -328,6 +328,16 @@ describe("datos y correcciones", () => {
     expect(fin).toContain("Laura Prueba Díaz");
     expect(c.paso).toBe("FINAL");
   });
+  it("«Sí, pero ¿de qué es la cita?»: confirma y pregunta el servicio que no encontró", () => {
+    const c = chat();
+    c.di("hola");
+    c.foto();
+    const r = c.docs(["HISTORIA", "DESCONOCIDO"], { nombre: "Luz Prueba Guevara", documento: "1000000060", eps: "SALUD_TOTAL" });
+    expect(r).toContain(M.g.documentosRevisa);
+    const v = c.di("Listo");
+    expect(v).toContain("Servicio: no lo encontré");
+    expect(c.di("Si, pero de qué es la cita?")).toContain("¿Qué servicio necesita");
+  });
   it("«corrige el nombre» sin el valor: pregunta el nombre correcto (también ya registrada)", () => {
     const c = chat();
     c.di("cita de fonoaudiología, salud total");

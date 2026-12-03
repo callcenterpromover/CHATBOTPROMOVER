@@ -128,8 +128,8 @@ function crear(estado: Estado, ctx: Contexto) {
     return [
       ...(sol.nombre ?? leido("NOMBRE") ? [`• Paciente: ${sol.nombre ?? leido("NOMBRE")}`] : []),
       ...(sol.documento ?? leido("DOCUMENTO") ? [`• Documento: ${sol.documento ?? leido("DOCUMENTO")}`] : []),
-      ...(eps ? [`• EPS: ${eps}`] : []),
-      ...(sol.servicio_texto ? [`• Servicio: ${sol.servicio_texto}`] : []),
+      `• EPS: ${eps ?? "no la encontré; te la pregunto después"}`,
+      `• Servicio: ${sol.servicio_texto ?? (datos.familia ? familiaDe(datos.familia).nombre : "no lo encontré; te lo pregunto después")}`,
     ];
   };
 
@@ -579,7 +579,8 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     return fin();
   }
   // Datos leídos de los documentos: SÍ los da por buenos; NO pide qué corregir (y se vuelven a mostrar).
-  if (esperaba === "VERIFICAR" && CONFIRMA.test(t) && !doc && !nombre && !eps && !eligioServicio && edad === null) {
+  // «Sí, pero ¿de qué es la cita?»: el «pero» no niega si no señala un dato (eso lo atendió campoMal).
+  if (esperaba === "VERIFICAR" && (CONFIRMA.test(t) || /^(si|s|correcto|ok|listo)\b/.test(t)) && !doc && !nombre && !eps && !eligioServicio && edad === null) {
     datos.verificado = true;
     entendido = true;
   }
