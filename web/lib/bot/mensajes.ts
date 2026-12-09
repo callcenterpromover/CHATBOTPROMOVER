@@ -130,7 +130,7 @@ export const M = {
     "Por favor escribe la información por este chat. Aquí no podemos atender audios ni llamadas.",
   noSoportado: "Por este canal solo recibimos texto, fotos y archivos PDF.",
 
-  persona: "Listo, le avisamos al equipo que quieres hablar con una persona y te contactarán. Mientras tanto puedes seguir con la solicitud.",
+  persona: "Listo, le avisamos al equipo. Una persona te escribirá por este chat para ayudarte; desde ahora te atiende directamente el equipo.",
   cancelada: "Entendido, no seguimos con la solicitud. Si cambias de opinión, escríbenos.",
   nuevaEnCurso:
     "Todavía estamos recibiendo tu solicitud actual: envía lo que falta por aquí. Cuando esté completa puedes escribir *NUEVA* para registrar otra. " +
@@ -222,7 +222,6 @@ export const M = {
       "Sin la orden médica no puedo registrar la solicitud. Si no la tienes, pídela en tu EPS y envíala por aquí cuando la tengas.",
     soyBot:
       "Soy el asistente virtual de PROMOVER Cali: respondo de forma automática y paso tu solicitud al equipo. Si prefieres hablar con una persona, escribe *ASESOR*.",
-    personaYaAvisada: "Ya le avisamos al equipo y una persona te contactará pronto.",
     canceladaPorTiempo: "Tu solicitud anterior se canceló porque pasó más de un día sin respuesta. Empecemos de nuevo.",
     servicioNoEnLista:
       "Ese servicio no está en la lista de horarios. No te preocupes: el equipo revisa tu orden y te dice el horario cuando te contacte.",

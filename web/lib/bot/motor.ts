@@ -65,6 +65,7 @@ export type Datos = {
   dijoListo?: boolean; // escribió «listo» o «ya envié todo» (quizá mientras se leía la última foto)
   verificado?: boolean; // true: confirmó los datos leídos de los documentos; false: no se leyó nada que confirmar
   fallos?: number; // mensajes seguidos sin entender
+  asesorSolicitado?: string; // pidió un asesor y el bot lo confirmó: el bot no vuelve a responder
   personaAtiende?: string; // última vez que una persona del equipo escribió desde la app (el bot se calla)
   corrigiendo?: "nacimiento" | "nombre" | "documento" | "eps" | "servicio"; // dato que se pidió corregir
   ultimoAvisoDocs?: string;

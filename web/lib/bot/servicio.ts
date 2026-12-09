@@ -43,6 +43,7 @@ export async function marcarAtendidoPorPersona(telefono: string) {
 }
 
 const atiendePersona = (datos: Datos | null | undefined) =>
+  !!datos?.asesorSolicitado ||
   !!datos?.personaAtiende && Date.now() - new Date(datos.personaAtiende).getTime() < HORAS_SILENCIO_PERSONA * 3_600_000;
 
 /** Solicitudes sin terminar y sin respuesta del paciente en un día: se cancelan (alerta para cerrarlas). */
@@ -53,6 +54,7 @@ async function cancelarSinRespuesta(db: SupabaseClient) {
     .select("telefono, solicitud_id")
     .not("solicitud_id", "is", null)
     .neq("paso", "FINAL")
+    .is("datos->>asesorSolicitado", null) // la atiende el equipo: no se cancela
     .lt("actualizado_en", limite)
     .limit(50);
   for (const c of data ?? []) {

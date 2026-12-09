@@ -374,12 +374,25 @@ describe("prueba real del 9 de diciembre", () => {
 });
 
 describe("prueba real del 3152227573", () => {
-  it("pide una persona dos veces: no le insiste con el menú ni salta a pedir documentos", () => {
+  it("confirmado el asesor, el bot no vuelve a responder en ese número (no interfiere con el equipo)", () => {
     const c = chat();
     c.di("buen dia");
     expect(c.di("5")).toBe(M.persona);
-    expect(c.di("5")).toBe(M.g.personaYaAvisada);
-    expect(c.di("asesor")).toBe(M.g.personaYaAvisada);
+    expect(c.alertas()).toEqual(["SOLICITA_PERSONA"]);
+    for (const m of ["5", "asesor", "hola", "quiero una cita", "con quien tengo el gusto?", "nadie me responde"]) expect(c.di(m), m).toBe("");
+    expect(c.foto()).toBe("");
+    expect(c.acciones.filter((a) => a.tipo === "encolar")).toEqual([]);
+    c.pasan(5 * 24 * 60);
+    expect(c.di("hola")).toBe(""); // tampoco se cancela por tiempo: sigue con el equipo
+  });
+  it("el primer mensaje pidiendo un asesor también registra la solicitud para que el equipo vea la alerta", () => {
+    const c = chat();
+    const r = c.di("quiero hablar con un asesor");
+    expect(r).toContain(M.saludo);
+    expect(r).toContain(M.persona);
+    expect(c.creada).toBe(true);
+    expect(c.alertas()).toEqual(["SOLICITA_PERSONA"]);
+    expect(c.di("hola")).toBe("");
   });
   it("«hola buen día» a mitad de la conversación es un saludo, no «no te entendí»", () => {
     const c = chat();

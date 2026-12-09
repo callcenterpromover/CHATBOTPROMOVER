@@ -335,6 +335,8 @@ const unir = (partes: string[]) => (partes.filter(Boolean).length ? [partes.filt
 // ------------------------------------------------------------------ mensaje del paciente
 
 export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto): Resultado {
+  // Pidió un asesor: lo atiende el equipo y el bot ya no responde.
+  if (estado.datos.asesorSolicitado) return { estado, respuestas: [], acciones: [] };
   // Un día sin respuesta con la solicitud sin terminar: se cancela y se empieza de cero.
   if (estado.paso !== "INICIO" && estado.paso !== "FINAL" && estado.datos.solicitudCreada
     && minutosDesde(estado.datos.ultimaEntrada ?? estado.datos.inicio, ctx.ahora) >= MINUTOS_CANCELACION) {
@@ -370,7 +372,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     }
     return { estado: { paso, datos: g.datos }, respuestas: unir(partes), acciones };
   };
-  const avisar = (clave: "avisoFormato" | "avisoPersona" | "avisoDocumentoExtra" | "avisoInmediata", texto: string): boolean => {
+  const avisar = (clave: "avisoFormato" | "avisoDocumentoExtra" | "avisoInmediata", texto: string): boolean => {
     if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return false;
     datos[clave] = ctx.ahora;
     partes.push(texto);
@@ -490,15 +492,14 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   let eligioServicio = false;
 
   if ((PIDE_PERSONA.test(t) && !/\b(la|mi|el|su) asesora? (de|del)\b/.test(t)) || (esperaba === "INTENCION" && numero === 5)) {
-    entendido = true;
-    if (!inicio) g.aceptar();
+    // Desde aquí lo atiende el equipo: el bot no vuelve a responder en este número hasta que se
+    // cierre la solicitud (al cerrarla se borra la conversación). La solicitud se crea para que el
+    // equipo vea la alerta.
+    g.aceptar();
     g.alertar(ALERTA_PERSONA);
-    const avisado = avisar("avisoPersona", M.persona);
-    // Solo pidió la persona («5», «asesor»): no se le insiste con el resto de la solicitud.
-    if (numero === 5 || t.split(" ").length <= 4 || /\bllam|\bmarqu|\bcontact/.test(t)) {
-      if (!avisado) partes.push(M.g.personaYaAvisada);
-      if (!inicio) return fin();
-    }
+    datos.asesorSolicitado = ctx.ahora;
+    partes.push(M.persona);
+    return fin();
   }
   // Pide para una persona más con datos ya dados: no se mezclan; se registra aparte con NUEVA.
   if ((sol.documento || sol.nombre) && OTRO_PACIENTE.test(t)) {
