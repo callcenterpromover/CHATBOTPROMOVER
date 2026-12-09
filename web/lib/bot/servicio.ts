@@ -7,7 +7,7 @@ import { crearClienteAdmin } from "@/lib/supabase/admin";
 import { claveLimite, dentroDelLimite } from "@/lib/limites";
 import { enviar } from "./canal";
 import { botActivo } from "./estado";
-import { despuesDeDocumentos } from "./guiado";
+import { ALERTA_SIN_RESPUESTA, despuesDeDocumentos, MINUTOS_CANCELACION } from "./guiado";
 import { M } from "./mensajes";
 import type { CampoLeido, DocumentoRecibido } from "./recoleccion";
 import { ESTADO_INICIAL, procesar, type Accion, type Canal, type Datos, type Entrada, type Estado, type Paso } from "./motor";
@@ -31,7 +31,40 @@ async function lectorActivo(db: SupabaseClient): Promise<boolean> {
   return Date.now() - new Date(data.ultimo_latido).getTime() < MINUTOS_SIN_LATIDO * 60_000;
 }
 
+/** Una persona del equipo escribió desde la app: el bot no responde en esa conversación por este tiempo. */
+const HORAS_SILENCIO_PERSONA = 12;
+
+export async function marcarAtendidoPorPersona(telefono: string) {
+  const db = crearClienteAdmin();
+  const ahora = new Date().toISOString();
+  const { data: conv } = await db.from("conversaciones").select("datos").eq("telefono", telefono).maybeSingle<{ datos: Datos }>();
+  if (conv) await db.from("conversaciones").update({ datos: { ...(conv.datos ?? {}), personaAtiende: ahora } }).eq("telefono", telefono);
+  else await db.from("conversaciones").insert({ telefono, paso: "INICIO", datos: { personaAtiende: ahora } });
+}
+
+const atiendePersona = (datos: Datos | null | undefined) =>
+  !!datos?.personaAtiende && Date.now() - new Date(datos.personaAtiende).getTime() < HORAS_SILENCIO_PERSONA * 3_600_000;
+
+/** Solicitudes sin terminar y sin respuesta del paciente en un día: se cancelan (alerta para cerrarlas). */
+async function cancelarSinRespuesta(db: SupabaseClient) {
+  const limite = new Date(Date.now() - MINUTOS_CANCELACION * 60_000).toISOString();
+  const { data } = await db
+    .from("conversaciones")
+    .select("telefono, solicitud_id")
+    .not("solicitud_id", "is", null)
+    .neq("paso", "FINAL")
+    .lt("actualizado_en", limite)
+    .limit(50);
+  for (const c of data ?? []) {
+    await alertar(db, c.solicitud_id as string, ALERTA_SIN_RESPUESTA.codigo, ALERTA_SIN_RESPUESTA.detalle);
+    await db.rpc("recalcular_estado", { p_id: c.solicitud_id });
+    // Lo próximo que escriba empieza una conversación nueva.
+    await db.from("conversaciones").delete().eq("telefono", c.telefono).lt("actualizado_en", limite);
+  }
+}
+
 async function limpiarAntiguos(db: SupabaseClient) {
+  await cancelarSinRespuesta(db);
   const hace2dias = new Date(Date.now() - 2 * 86_400_000).toISOString();
   const hace7dias = new Date(Date.now() - 7 * 86_400_000).toISOString();
   // Conversaciones que nunca llegaron a autorizar (sin solicitud) e IDs de mensajes viejos.
@@ -130,6 +163,8 @@ export async function manejarEntrada(telefono: string, entrada: Entrada, canal: 
   if (Math.random() < PROBABILIDAD_LIMPIEZA) await limpiarAntiguos(db);
 
   const { data: conv } = await db.from("conversaciones").select("*").eq("telefono", telefono).maybeSingle<Conversacion>();
+  // Una persona del equipo está atendiendo por la app: el bot no se mete en la conversación.
+  if (atiendePersona(conv?.datos)) return;
   const estado: Estado = conv ? { paso: conv.paso, datos: conv.datos ?? {} } : ESTADO_INICIAL;
 
   let solicitud = null;
@@ -212,6 +247,7 @@ export async function avisarDocumentoProcesado(trabajoId: number) {
     .eq("solicitud_id", trabajo.solicitud_id)
     .maybeSingle<Pick<Conversacion, "telefono" | "paso" | "datos"> & { actualizado_en: string }>();
   if (!conv) return "sin_conversacion";
+  if (atiendePersona(conv.datos)) return "atiende_persona";
 
   let texto: string | null = null;
   // Conversación guiada: cuando ya no quedan documentos por leer, una sola respuesta con lo que se

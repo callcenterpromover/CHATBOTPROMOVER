@@ -38,7 +38,7 @@ function chat(catalogo = CATALOGO_PRUEBA as typeof CATALOGO_PRUEBA | null) {
   };
   return {
     di: (t: string) => enviar({ tipo: "texto", texto: t }),
-    foto: () => enviar({ tipo: "media", mediaId: "m" }),
+    foto: (texto?: string) => enviar({ tipo: "media", mediaId: "m", ...(texto ? { texto } : {}) }),
     audio: () => enviar({ tipo: "audio" }),
     docs: (tipos: string[], leidos: CamposSolicitud = {}) => {
       cargar(tipos, leidos);
@@ -341,15 +341,16 @@ describe("prueba real del 9 de diciembre", () => {
     c.docs(["ORDEN", "HISTORIA"], { documento: "1000000093", eps: "SOS", servicio_texto: SERVICIO_OCR });
     return c;
   };
-  it("después de un día sin escribir pregunta si sigue con la misma solicitud o es otro paciente", () => {
+  it("un día sin respuesta cancela la solicitud sin terminar: lo siguiente empieza de cero", () => {
     const c = leida();
+    c.pasan(23 * 60);
+    expect(c.di("hola")).toContain("1000000093"); // antes del día sigue la misma
     c.pasan(5 * 24 * 60);
-    expect(c.di("Hola, tienen agenda para fisiatria?")).toBe(M.g.retomar("del documento *1000000093*"));
-    expect(c.di("seguir")).toContain("1000000093");
-    c.pasan(5 * 24 * 60);
-    c.di("hola");
-    expect(c.di("nueva")).toContain(M.saludo);
-    expect(c.alertas()).toContain("SOLICITUD_SIN_TERMINAR");
+    const r = c.di("Hola, tienen agenda para fisiatria?");
+    expect(r.startsWith(`${M.saludo}\n\n${M.g.canceladaPorTiempo}`)).toBe(true);
+    expect(r).not.toContain("1000000093");
+    expect(c.alertas()).toContain("CANCELADA_SIN_RESPUESTA");
+    expect(c.sol).toBeNull();
   });
   it("corrige el servicio escribiéndolo, aunque no esté en la lista", () => {
     const c = leida();
@@ -369,6 +370,36 @@ describe("prueba real del 9 de diciembre", () => {
     const d = chat();
     d.di("horarios");
     expect(d.di("bloqueo neurolitico")).toBe(`${M.g.servicioNoEnLista}\n\n${M.g.menu}`);
+  });
+});
+
+describe("prueba real del 3152227573", () => {
+  it("pide una persona dos veces: no le insiste con el menú ni salta a pedir documentos", () => {
+    const c = chat();
+    c.di("buen dia");
+    expect(c.di("5")).toBe(M.persona);
+    expect(c.di("5")).toBe(M.g.personaYaAvisada);
+    expect(c.di("asesor")).toBe(M.g.personaYaAvisada);
+  });
+  it("«hola buen día» a mitad de la conversación es un saludo, no «no te entendí»", () => {
+    const c = chat();
+    c.di("quiero una cita");
+    const r = c.di("hola buen dia");
+    expect(r).not.toContain(M.g.noEntiendo);
+  });
+  it("«¿con quién tengo el gusto?» y «¿hablo con Diego?»: se presenta como asistente virtual", () => {
+    const c = chat();
+    c.di("quiero una cita");
+    expect(c.di("con quien tengo el gusto?")).toContain(M.g.soyBot);
+    expect(c.di("Hablo con Diego?")).toContain(M.g.soyBot);
+  });
+  it("el texto al pie de la foto se atiende: póliza de Colsanitas queda fuera de alcance", () => {
+    const c = chat();
+    c.di("quiero una cita");
+    const r = c.foto("lo q sucede es q la asesora de la poliza q tengo con colsanitas me dio este contacto para poder agendar una cita de terapia fisica");
+    expect(r).toContain(M.epsFueraDeAlcance);
+    expect(c.sol.eps).toBe("OTRA");
+    expect(c.acciones.some((a) => a.tipo === "encolar")).toBe(true);
   });
 });
 

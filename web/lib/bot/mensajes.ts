@@ -204,11 +204,12 @@ export const M = {
     preferenciaAnotada: (p: string) => `Anotado: ${p.charAt(0).toLowerCase() + p.slice(1)}.`,
     horarioNoDisponible: (servicio: string) => `En ese horario no se atiende ${servicio}.`,
     horariosDeQue: "Con gusto te digo los horarios.",
+    soyBot:
+      "Soy el asistente virtual de PROMOVER Cali: respondo de forma automática y paso tu solicitud al equipo. Si prefieres hablar con una persona, escribe *ASESOR*.",
+    personaYaAvisada: "Ya le avisamos al equipo y una persona te contactará pronto.",
+    canceladaPorTiempo: "Tu solicitud anterior se canceló porque pasó más de un día sin respuesta. Empecemos de nuevo.",
     servicioNoEnLista:
       "Ese servicio no está en la lista de horarios. No te preocupes: el equipo revisa tu orden y te dice el horario cuando te contacte.",
-    retomar: (quien: string) =>
-      `Hola de nuevo. Tienes una solicitud sin terminar${quien ? ` ${quien}` : ""}.\n\n` +
-      "Escribe *SEGUIR* para terminarla o *NUEVA* si la cita es para otro paciente.",
     otroPaciente: (quien: string) =>
       `¿Empezamos una solicitud para el otro paciente? La solicitud ${quien || "actual"} queda guardada y el equipo la revisa.\n\n` +
       "Escribe *NUEVA* para empezar la del otro paciente o *SEGUIR* para terminar la actual.",

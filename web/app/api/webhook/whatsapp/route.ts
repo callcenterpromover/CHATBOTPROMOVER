@@ -5,9 +5,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { botActivo } from "@/lib/bot/estado";
 import { claveLimite, dentroDelLimite } from "@/lib/limites";
-import { extraerMensajesKapso, firmaKapsoValida, numerosDelEvento } from "@/lib/bot/kapso";
+import { extraerAtendidosPorPersona, extraerMensajesKapso, firmaKapsoValida, numerosDelEvento } from "@/lib/bot/kapso";
 import { atender, filtroModoPrueba } from "@/lib/bot/numerosPrueba";
-import { manejarEntrada, origenDeFallo } from "@/lib/bot/servicio";
+import { manejarEntrada, marcarAtendidoPorPersona, origenDeFallo } from "@/lib/bot/servicio";
 import { finalDe, registrarError } from "@/lib/registro-errores";
 import { crearClienteAdmin } from "@/lib/supabase/admin";
 
@@ -49,6 +49,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, pausado: true });
   }
   const mensajes = extraerMensajesKapso(json, process.env.KAPSO_PHONE_NUMBER_ID);
+  // Una persona del equipo escribió desde la app: el bot se calla en esa conversación por un tiempo.
+  const atendidos = extraerAtendidosPorPersona(json, process.env.KAPSO_PHONE_NUMBER_ID);
+  if (atendidos.length) {
+    const filtroAtendidos = await filtroModoPrueba(db);
+    for (const telefono of atendidos) if (atender(telefono, filtroAtendidos)) await marcarAtendidoPorPersona(telefono);
+    if (!mensajes.length) return NextResponse.json({ ok: true, procesados: 0, atendidos: atendidos.length });
+  }
   if (!mensajes.length) {
     // Lo más común: KAPSO_PHONE_NUMBER_ID no coincide con el número que envía Kapso, o falta.
     const numeros = numerosDelEvento(json);

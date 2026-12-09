@@ -69,7 +69,7 @@ export const ALERTA_DESISTE: Accion = { tipo: "alerta", codigo: "PACIENTE_DESIST
 export const ALERTA_EPS: Accion = { tipo: "alerta", codigo: "EPS_FUERA_DE_ALCANCE", detalle: "El paciente dice que su EPS no es Salud Total ni SOS. El bot le indicó que el equipo revisará si se puede atender." };
 // EPS que este canal no atiende (solo Salud Total y SOS). Devuelve el nombre como lo escribió el paciente.
 export const EPS_OTRAS: [RegExp, string][] = [
-  [/\bsanitas\b/, "Sanitas"], [/\bsura\b/, "Sura"], [/\bnueva eps\b/, "Nueva EPS"], [/\bcoomeva\b/, "Coomeva"],
+  [/\b(col)?sanitas\b/, "Sanitas"], [/\b(poliza|medicina prepagada|prepagada)\b/, "Póliza o medicina prepagada"], [/\bsura\b/, "Sura"], [/\bnueva eps\b/, "Nueva EPS"], [/\bcoomeva\b/, "Coomeva"],
   [/\bcompensar\b/, "Compensar"], [/\bfamisanar\b/, "Famisanar"], [/\bemssanar\b/, "Emssanar"], [/\basmet\b/, "Asmet Salud"],
   [/\bcomfenalco\b/, "Comfenalco"], [/\bcoosalud\b/, "Coosalud"], [/\bmutual ser\b/, "Mutual Ser"], [/\baliansalud\b/, "Aliansalud"],
   [/\bsavia salud\b/, "Savia Salud"], [/\bmedimas\b/, "Medimás"],

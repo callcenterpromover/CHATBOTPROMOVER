@@ -17,7 +17,7 @@ export type Canal = "whatsapp";
 
 export type Entrada =
   | { tipo: "texto"; texto: string }
-  | { tipo: "media"; mediaId: string }
+  | { tipo: "media"; mediaId: string; texto?: string } // texto: lo que el paciente escribió junto a la foto
   | { tipo: "audio" }
   | { tipo: "otro" };
 
@@ -65,6 +65,7 @@ export type Datos = {
   dijoListo?: boolean; // escribió «listo» o «ya envié todo» (quizá mientras se leía la última foto)
   verificado?: boolean; // true: confirmó los datos leídos de los documentos; false: no se leyó nada que confirmar
   fallos?: number; // mensajes seguidos sin entender
+  personaAtiende?: string; // última vez que una persona del equipo escribió desde la app (el bot se calla)
   corrigiendo?: "nacimiento" | "nombre" | "documento" | "eps" | "servicio"; // dato que se pidió corregir
   ultimoAvisoDocs?: string;
   ultimaRespuesta?: string; // huella (no el texto) de la última respuesta del bot, para no repetirla

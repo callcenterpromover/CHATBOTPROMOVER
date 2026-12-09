@@ -20,8 +20,17 @@ import {
 const CONFIRMA = /^(si|s|correcto|confirmo|exacto|asi es|perfecto|listo|ok|okey|okay|dale|claro|de acuerdo|todo bien|esta bien|todo correcto|esta correcto)\b(?!.*\b(pero|menos|excepto|no)\b)/;
 const NIEGA = /^(no|n)\b/;
 const EPS_TEXTO = { SALUD_TOTAL: "Salud Total", SOS: "SOS", OTRA: "Otra" } as const;
-/** Después de un día sin escribir, una solicitud sin terminar puede ser de otro paciente: se pregunta. */
-const MINUTOS_PARA_RETOMAR = 24 * 60;
+/** Un día sin respuesta del paciente cancela la solicitud sin terminar: lo siguiente que escriba empieza de cero. */
+export const MINUTOS_CANCELACION = 24 * 60;
+export const ALERTA_SIN_RESPUESTA: Extract<Accion, { tipo: "alerta" }> = {
+  tipo: "alerta",
+  codigo: "CANCELADA_SIN_RESPUESTA",
+  detalle: "Pasó más de un día sin respuesta del paciente y la solicitud quedó sin terminar: el bot la canceló. Cerrarla.",
+};
+// «¿Con quién hablo?», «¿hablo con Diego?», «¿eres un robot?»
+const QUIEN_ES = /\b(con quien (tengo el gusto|hablo|estoy hablando)|hablo con \w+|quien (es|habla|me escribe|eres)|(eres|es) un (robot|bot|maquina|asistente)|es automatico)\b/;
+// Saludos, solos o combinados («hola buen día», «buenas tardes, cómo está»).
+const SALUDO = /^(?:(?:hola|holi|ola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|que tal|como esta|como estas|como estan|saludos)\s*)+$/;
 const SEGUIR = /^(seguir|sigamos|seguimos|continuar|continuemos|continua|terminar|terminarla|la misma|esa|la actual)\b/;
 const ALERTA_INCOMPLETA: Accion = {
   tipo: "alerta",
@@ -309,6 +318,23 @@ const unir = (partes: string[]) => (partes.filter(Boolean).length ? [partes.filt
 // ------------------------------------------------------------------ mensaje del paciente
 
 export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto): Resultado {
+  // Un día sin respuesta con la solicitud sin terminar: se cancela y se empieza de cero.
+  if (estado.paso !== "INICIO" && estado.paso !== "FINAL" && estado.datos.solicitudCreada
+    && minutosDesde(estado.datos.ultimaEntrada ?? estado.datos.inicio, ctx.ahora) >= MINUTOS_CANCELACION) {
+    const r = procesarGuiado(ESTADO_INICIAL, entrada, { ...ctx, solicitud: null, documentos: [], campos: [] });
+    const [primera] = r.respuestas;
+    const respuestas = !primera ? [] : primera.startsWith(M.saludo)
+      ? [primera.replace(M.saludo, `${M.saludo}\n\n${M.g.canceladaPorTiempo}`)]
+      : [`${M.g.canceladaPorTiempo}\n\n${primera}`];
+    return { ...r, respuestas, acciones: [ALERTA_SIN_RESPUESTA, { tipo: "nuevaSolicitud" }, ...r.acciones] };
+  }
+  // Foto con texto al pie: se guarda la foto y el texto se atiende como un mensaje más (una sola respuesta).
+  if (entrada.tipo === "media" && entrada.texto) {
+    const r1 = procesarGuiado(estado, { tipo: "media", mediaId: entrada.mediaId }, ctx);
+    const nuevos = r1.acciones.filter((a) => a.tipo === "encolar").map(() => ({ tipo_documento: "DESCONOCIDO", estado: "PENDIENTE" }) as const);
+    const r2 = procesarGuiado(r1.estado, { tipo: "texto", texto: entrada.texto }, { ...ctx, documentos: [...(ctx.documentos ?? []), ...nuevos] });
+    return { estado: r2.estado, respuestas: unir([...r1.respuestas, ...r2.respuestas]), acciones: [...r1.acciones, ...r2.acciones] };
+  }
   const g = crear(estado, ctx);
   const { acciones, partes, sol } = g;
   const inicio = estado.paso === "INICIO";
@@ -396,19 +422,21 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     const r = procesarGuiado(ESTADO_INICIAL, { tipo: "texto", texto: detectarIntencion(t) || /\d|\bpara\b/.test(t) ? texto : "cita nueva" }, { ...ctx, solicitud: null, documentos: [], campos: [] });
     return { ...r, acciones: [...acciones, ...r.acciones] };
   }
-  // Volvió a escribir después de un día con la solicitud sin terminar: ¿la misma u otro paciente?
+  // Se le preguntó si la cita es para otro paciente: SEGUIR (o «sí») sigue con la actual.
   if (esperaba === "RETOMAR") {
     delete datos.espera;
     if (SEGUIR.test(t) || CONFIRMA.test(t)) { seguir(); return fin(); }
-  } else if (eraCreada && paso !== "FINAL" && silencio >= MINUTOS_PARA_RETOMAR) {
-    datos.espera = "RETOMAR";
-    partes.push(M.g.retomar(deQuien(sol, ctx)));
+  }
+  // «¿Con quién hablo?»: se presenta y repite el paso pendiente.
+  if (!inicio && QUIEN_ES.test(t)) {
+    partes.push(M.g.soyBot);
+    if (paso !== "FINAL") { delete datos.espera; seguir(); }
     return fin();
   }
   if (cortesia && !inicio && !(["CONFIRMAR", "VERIFICAR", "OFERTA"].includes(esperaba ?? "") && CONFIRMA.test(t)) &&!(esperaba === "DOCS" && /^listo/.test(t))) return fin();
 
   // Un saludo a mitad de la conversación: se repite el paso pendiente, sin «no te entendí».
-  if (!inicio && paso !== "FINAL" && /^(hola|holi|buenas|buenas tardes|buenas noches|buenos dias|buen dia)$/.test(t.replace(/[^a-z ]/g, "").trim())) {
+  if (!inicio && paso !== "FINAL" && SALUDO.test(t.replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim())) {
     delete datos.espera;
     seguir();
     return fin();
@@ -426,7 +454,12 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     entendido = true;
     if (!inicio) g.aceptar();
     g.alertar(ALERTA_PERSONA);
-    avisar("avisoPersona", M.persona);
+    const avisado = avisar("avisoPersona", M.persona);
+    // Solo pidió la persona («5», «asesor»): no se le insiste con el resto de la solicitud.
+    if (numero === 5 || t.split(" ").length <= 4) {
+      if (!avisado) partes.push(M.g.personaYaAvisada);
+      if (!inicio) return fin();
+    }
   }
   // Pide para una persona más con datos ya dados: no se mezclan; se registra aparte con NUEVA.
   if ((sol.documento || sol.nombre) && OTRO_PACIENTE.test(t)) {

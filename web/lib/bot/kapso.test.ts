@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { extraerMensajesKapso, firmaKapsoValida } from "./kapso";
+import { extraerAtendidosPorPersona, extraerMensajesKapso, firmaKapsoValida } from "./kapso";
 
 const SECRETO = "secreto-de-prueba";
 const firmar = (cuerpo: string) => createHmac("sha256", SECRETO).update(cuerpo).digest("hex");
@@ -84,5 +84,26 @@ describe("numerosDelEvento", () => {
       numerosDelEvento({ batch: true, data: [{ phone_number_id: "111111" }, { conversation: { phone_number_id: "111111" } }] }),
     ).toEqual(["111111"]);
     expect(numerosDelEvento({})).toEqual([]);
+  });
+});
+
+describe("mensajes que escribe una persona desde la app", () => {
+  const evento = (origin: string, direction = "outbound") => ({
+    phone_number_id: "111111",
+    message: { id: "x", to: "573000000001", type: "text", text: { body: "Hola" }, kapso: { direction, origin } },
+  });
+  it("solo cuentan los salientes escritos desde la app (no los del bot ni los entrantes)", () => {
+    expect(extraerAtendidosPorPersona(evento("business_app"), "111111")).toEqual(["573000000001"]);
+    expect(extraerAtendidosPorPersona(evento("cloud_api"), "111111")).toEqual([]);
+    expect(extraerAtendidosPorPersona(evento("business_app", "inbound"), "111111")).toEqual([]);
+    expect(extraerAtendidosPorPersona(evento("business_app"), "222222")).toEqual([]);
+    expect(extraerMensajesKapso(evento("business_app"), "111111")).toEqual([]);
+  });
+  it("lee el texto al pie de una foto", () => {
+    const [m] = extraerMensajesKapso(
+      { phone_number_id: "111111", message: { id: "y", from: "573000000001", type: "image", image: { id: "123456", caption: "mi orden" }, kapso: { direction: "inbound" } } },
+      "111111",
+    );
+    expect(m.entrada).toEqual({ tipo: "media", mediaId: "kapso:123456", texto: "mi orden" });
   });
 });

@@ -18,7 +18,7 @@ export function firmaKapsoValida(cuerpo: string, firma: string | null, secreto: 
 
 export type MensajeKapso = { id: string; telefono: string; entrada: Entrada };
 
-type MediaMeta = { id?: string };
+type MediaMeta = { id?: string; caption?: string };
 type EventoKapso = {
   phone_number_id?: string;
   message?: {
@@ -30,10 +30,33 @@ type EventoKapso = {
     image?: MediaMeta;
     document?: MediaMeta;
     audio?: MediaMeta;
-    kapso?: { direction?: string };
+    to?: string | null;
+    to_user_id?: string | null;
+    kapso?: { direction?: string; origin?: string };
   };
   conversation?: { phone_number?: string | null; phone_number_id?: string; business_scoped_user_id?: string | null };
 };
+
+/**
+ * Pacientes a los que una persona del equipo les escribió desde la app de WhatsApp (coexistencia:
+ * llegan como salientes con origen `business_app`). El bot se calla en esas conversaciones.
+ */
+export function extraerAtendidosPorPersona(cuerpo: unknown, numeroId: string | undefined): string[] {
+  const raiz = cuerpo as { batch?: boolean; data?: unknown[] } & EventoKapso;
+  const eventos: EventoKapso[] = raiz?.batch && Array.isArray(raiz.data) ? (raiz.data as EventoKapso[]) : [raiz];
+  const salida = new Set<string>();
+  for (const ev of eventos) {
+    const m = ev?.message;
+    if (m?.kapso?.direction !== "outbound" || m.kapso.origin !== "business_app") continue;
+    const numero = ev.phone_number_id ?? ev.conversation?.phone_number_id;
+    if (numeroId && numero !== numeroId) continue;
+    const digitos = (m.to ?? ev.conversation?.phone_number ?? "").replace(/\D/g, "");
+    const bsuid = (m.to_user_id ?? ev.conversation?.business_scoped_user_id ?? "").trim();
+    const telefono = /^\d{8,15}$/.test(digitos) ? digitos : esBsuid(bsuid) ? bsuid : null;
+    if (telefono) salida.add(telefono);
+  }
+  return [...salida];
+}
 
 /** Lee el cuerpo de `whatsapp.message.received` (individual o en lote) y devuelve los mensajes entrantes. */
 export function extraerMensajesKapso(cuerpo: unknown, numeroId: string | undefined): MensajeKapso[] {
@@ -58,7 +81,10 @@ export function extraerMensajesKapso(cuerpo: unknown, numeroId: string | undefin
     let entrada: Entrada;
     const media = m.type === "image" ? m.image?.id : m.type === "document" ? m.document?.id : undefined;
     if (m.type === "text" && m.text?.body) entrada = { tipo: "texto", texto: m.text.body.slice(0, 1000) };
-    else if (media && /^\d{5,30}$/.test(media)) entrada = { tipo: "media", mediaId: `kapso:${media}` };
+    else if (media && /^\d{5,30}$/.test(media)) {
+      const pie = (m.type === "image" ? m.image?.caption : m.document?.caption)?.trim().slice(0, 1000);
+      entrada = { tipo: "media", mediaId: `kapso:${media}`, ...(pie ? { texto: pie } : {}) };
+    }
     else if (m.type === "audio") entrada = { tipo: "audio" };
     else entrada = { tipo: "otro" };
 
