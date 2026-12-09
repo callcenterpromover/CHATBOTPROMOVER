@@ -20,6 +20,14 @@ import {
 const CONFIRMA = /^(si|s|correcto|confirmo|exacto|asi es|perfecto|listo|ok|okey|okay|dale|claro|de acuerdo|todo bien|esta bien|todo correcto|esta correcto)\b(?!.*\b(pero|menos|excepto|no)\b)/;
 const NIEGA = /^(no|n)\b/;
 const EPS_TEXTO = { SALUD_TOTAL: "Salud Total", SOS: "SOS", OTRA: "Otra" } as const;
+/** Después de un día sin escribir, una solicitud sin terminar puede ser de otro paciente: se pregunta. */
+const MINUTOS_PARA_RETOMAR = 24 * 60;
+const SEGUIR = /^(seguir|sigamos|seguimos|continuar|continuemos|continua|terminar|terminarla|la misma|esa|la actual)\b/;
+const ALERTA_INCOMPLETA: Accion = {
+  tipo: "alerta",
+  codigo: "SOLICITUD_SIN_TERMINAR",
+  detalle: "El paciente dejó esta solicitud sin terminar y empezó otra (otro paciente). Revisar si se completa o se descarta.",
+};
 
 function crear(estado: Estado, ctx: Contexto) {
   let datos: Datos = { ...estado.datos };
@@ -253,6 +261,7 @@ function crear(estado: Estado, ctx: Contexto) {
 
   /** Horarios de la familia elegida, o la pregunta que hace falta para mostrarlos. */
   const informarHorarios = (): boolean => {
+    deducir(); // «¿horarios para esa cita?»: el servicio puede venir de la orden leída
     if (!datos.familia) {
       const e = preguntar("SERVICIO");
       partes.push(M.g.horariosDeQue, e);
@@ -278,6 +287,15 @@ function crear(estado: Estado, ctx: Contexto) {
     sol, acciones, partes, cat, guardar, alertar, aceptar, siguiente, avanzar, preguntar, informarHorarios, servicio,
     faltanDatos, recoleccion, opciones, pedirDocumentos,
   };
+}
+
+/** «para Ana Pérez», «del documento 123» o «» : a quién es la solicitud actual. */
+function deQuien(sol: NonNullable<SolicitudContexto>, ctx: Contexto): string {
+  const leido = (campo: string) => (ctx.campos ?? []).find((c) => c.campo === campo && c.confianza !== "BAJA")?.valor_ocr;
+  const nombre = sol.nombre ?? leido("NOMBRE");
+  if (nombre) return `para *${nombre}*`;
+  const doc = sol.documento ?? leido("DOCUMENTO");
+  return doc ? `del documento *${doc}*` : "";
 }
 
 /** Huella corta de un texto: se guarda en el estado en lugar del texto (que trae datos del paciente). */
@@ -371,14 +389,20 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     acciones.push(ALERTA_DESISTE, { tipo: "nuevaSolicitud" });
     return { estado: ESTADO_INICIAL, respuestas: [M.cancelada], acciones };
   }
-  if (paso === "FINAL" && ES_NUEVA.test(t)) {
+  // «NUEVA» (o «sí» después de preguntar si es otro paciente): la actual queda guardada y se empieza otra.
+  if (ES_NUEVA.test(t) && (paso === "FINAL" || datos.solicitudCreada || esperaba === "RETOMAR")) {
+    if (paso !== "FINAL" && datos.solicitudCreada) acciones.push(ALERTA_INCOMPLETA);
     acciones.push({ tipo: "nuevaSolicitud" });
     const r = procesarGuiado(ESTADO_INICIAL, { tipo: "texto", texto: detectarIntencion(t) || /\d|\bpara\b/.test(t) ? texto : "cita nueva" }, { ...ctx, solicitud: null, documentos: [], campos: [] });
     return { ...r, acciones: [...acciones, ...r.acciones] };
   }
-  // «NUEVA» a mitad de una solicitud: la actual sigue abierta.
-  if (datos.solicitudCreada && paso !== "FINAL" && ES_NUEVA.test(t)) {
-    partes.push(M.nuevaEnCurso);
+  // Volvió a escribir después de un día con la solicitud sin terminar: ¿la misma u otro paciente?
+  if (esperaba === "RETOMAR") {
+    delete datos.espera;
+    if (SEGUIR.test(t) || CONFIRMA.test(t)) { seguir(); return fin(); }
+  } else if (eraCreada && paso !== "FINAL" && silencio >= MINUTOS_PARA_RETOMAR) {
+    datos.espera = "RETOMAR";
+    partes.push(M.g.retomar(deQuien(sol, ctx)));
     return fin();
   }
   if (cortesia && !inicio && !(["CONFIRMAR", "VERIFICAR", "OFERTA"].includes(esperaba ?? "") && CONFIRMA.test(t)) &&!(esperaba === "DOCS" && /^listo/.test(t))) return fin();
@@ -406,7 +430,8 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   }
   // Pide para una persona más con datos ya dados: no se mezclan; se registra aparte con NUEVA.
   if ((sol.documento || sol.nombre) && OTRO_PACIENTE.test(t)) {
-    partes.push(paso === "FINAL" ? M.solicitudCompleta : M.otroPaciente);
+    if (paso === "FINAL") partes.push(M.solicitudCompleta);
+    else { datos.espera = "RETOMAR"; partes.push(M.g.otroPaciente(deQuien(sol, ctx))); }
     return fin();
   }
   if (esperaba === "INTENCION" && numero !== null) {
@@ -500,13 +525,26 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
       if (esperaba === "CORREGIR" || esperaba === "CONFIRMAR") delete datos.preferenciaDe;
     }
   }
+  // Servicio escrito por el paciente al corregirlo («el servicio es …»): se toma tal cual.
+  const valorServicio = /\bservicio\s+(?:correcto\s+)?(?:es|seria|sería)(?=[\s:])\s*:?\s*(.{3,})$/i.exec(texto.trim())?.[1]
+    ?? (esperaba === "CORREGIR" && datos.corrigiendo === "servicio" && numero === null && t.length >= 3 && !NIEGA.test(t)
+      && intencion !== "HORARIOS" && intencion !== "CAMBIO" && intencion !== "ESTADO" ? texto.trim() : null);
+  let corrigioServicio = false;
+  if (valorServicio && paso !== "FINAL") {
+    const f = detectarFamilia(normalizar(valorServicio));
+    if (f) datos.familia = f;
+    g.guardar({ servicio_texto: valorServicio.replace(/[.\s]+$/, "").slice(0, 120) });
+    delete datos.corrigiendo;
+    if (esperaba === "CORREGIR") delete datos.espera;
+    eligioServicio = entendido = corrigioServicio = true;
+  }
   // Cédula y nombre
   let numeros = sol.documento && !corrige ? [] : extraerDocumentos(texto);
   if (corrige && sol.documento) numeros = numeros.filter((d) => d !== sol.documento);
   if (numeros.length > 1) { partes.push(M.documentoAmbiguo); entendido = true; }
   const doc = numeros.length === 1 ? numeros[0] : null;
   // Sin «me llamo…» ni cédula al lado, una línea suelta solo es un nombre si se está pidiendo el nombre.
-  const puedeSerNombre = tieneMarcadorNombre(texto) || numeros.length > 0 || esperaba === "DATOS" || esperaba === "DOCS" || esperaba === "CORREGIR" || (esperaba === undefined && !inicio);
+  const puedeSerNombre = !corrigioServicio && tieneMarcadorNombre(texto) || numeros.length > 0 || esperaba === "DATOS" || esperaba === "DOCS" || esperaba === "CORREGIR" || (esperaba === undefined && !inicio);
   let leido = !puedeSerNombre || (sol.nombre && !corrige) ? null : extraerNombre(texto);
   if (!sol.nombre && datos.nombreParcial && leido && leido.split(" ").length <= 2 && clave1(leido) !== clave1(datos.nombreParcial)) {
     leido = extraerNombre(`${datos.nombreParcial} ${leido}`) ?? leido;
@@ -533,6 +571,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     : null;
   if (campoMal && (["VERIFICAR", "CONFIRMAR", "CORREGIR"].includes(esperaba ?? "") || paso === "FINAL" || esCorreccion(t) || /\b(mal|malo|mala|equivocad[oa]|error|incorrect[oa])\b/.test(t))) {
     datos.espera = "CORREGIR";
+    datos.corrigiendo = campoMal;
     partes.push(M.g.corregirCampo[campoMal]);
     return fin();
   }
@@ -553,6 +592,15 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
 
   // --- Información: se responde sin crear la solicitud -----------------------------------------
   const consulta = intencion === "HORARIOS" || datos.consulta === true;
+  // Pidió horarios, se le mostró la lista y su servicio no está: no se repite la misma lista.
+  if (consulta && esperaba === "SERVICIO" && !eligioServicio && numero === null && datos.consulta) {
+    datos.consulta = false;
+    delete datos.espera;
+    partes.push(M.g.servicioNoEnLista);
+    if (eraCreada) seguir();
+    else partes.push(g.preguntar("INTENCION"));
+    return fin();
+  }
   if (consulta) {
     datos.consulta = true;
     if (!g.informarHorarios()) return fin();
@@ -642,7 +690,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     datos.fallos = (datos.fallos ?? 0) + 1;
     partes.push(datos.fallos >= 2 ? M.g.noEntiendoPersona : M.g.noEntiendo);
   } else datos.fallos = 0;
-  if (eligioServicio && datos.familia && !consulta && !FAMILIAS.some((f) => partes.join().includes(f.nombre))) partes.push(M.g.claro(familiaDe(datos.familia).nombre));
+  if (eligioServicio && !corrigioServicio && datos.familia && !consulta && !FAMILIAS.some((f) => partes.join().includes(f.nombre))) partes.push(M.g.claro(familiaDe(datos.familia).nombre));
   seguir();
   return fin();
 }

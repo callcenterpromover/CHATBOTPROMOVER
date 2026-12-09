@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cargarCatalogo } from "@/lib/catalogo-agendas";
 import { crearClienteAdmin } from "@/lib/supabase/admin";
+import { claveLimite, dentroDelLimite } from "@/lib/limites";
 import { enviar } from "./canal";
 import { botActivo } from "./estado";
 import { despuesDeDocumentos } from "./guiado";
@@ -19,6 +20,16 @@ type Conversacion = { telefono: string; solicitud_id: string | null; paso: Paso;
 /** La limpieza no necesita correr con cada mensaje: 1 de cada 20 basta y ahorra dos consultas. */
 const PROBABILIDAD_LIMPIEZA = 0.05;
 const MINUTOS_ENTRE_REENVIOS = 30;
+/** Un acuse por tanda de fotos (llegan varias a la vez, cada una en su propio webhook). */
+const SEGUNDOS_ENTRE_ACUSES = 600;
+/** El worker de OCR late cada 30 s; sin latido en 3 min se da por apagado. */
+const MINUTOS_SIN_LATIDO = 3;
+
+async function lectorActivo(db: SupabaseClient): Promise<boolean> {
+  const { data } = await db.from("estado_worker").select("ultimo_latido, detenido_en").order("ultimo_latido", { ascending: false }).limit(1).maybeSingle();
+  if (!data?.ultimo_latido || data.detenido_en) return false;
+  return Date.now() - new Date(data.ultimo_latido).getTime() < MINUTOS_SIN_LATIDO * 60_000;
+}
 
 async function limpiarAntiguos(db: SupabaseClient) {
   const hace2dias = new Date(Date.now() - 2 * 86_400_000).toISOString();
@@ -168,6 +179,18 @@ export async function manejarEntrada(telefono: string, entrada: Entrada, canal: 
   }
 
   await enviar(db, canal, telefono, r.respuestas);
+
+  // Fotos mientras se recogen los documentos: el bot calla hasta que el OCR las lee. Se acusa recibo
+  // de inmediato y, si el lector de la sede está apagado, se avisa al paciente y al equipo.
+  if (entrada.tipo === "media" && !r.respuestas.length && r.estado.paso === "RECOLECTANDO" && solicitudId
+    && (await dentroDelLimite(claveLimite("acuse", telefono), 1, SEGUNDOS_ENTRE_ACUSES))) {
+    const lector = await lectorActivo(db);
+    if (!lector) {
+      await alertar(db, solicitudId, "LECTOR_APAGADO",
+        "Llegaron documentos y el lector de la sede (OCR) no está funcionando. Revisar los documentos en WhatsApp y encender el lector.");
+    }
+    await enviar(db, canal, telefono, [lector ? M.g.recibiendo : M.g.recibiendoSinLector]);
+  }
 }
 
 /**

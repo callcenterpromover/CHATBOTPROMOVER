@@ -311,12 +311,64 @@ describe("casos que atiende el equipo", () => {
     const c = chat();
     c.di("fisioterapia primera vez, salud total, Pedro Prueba Mora 1000000091");
     c.foto();
-    expect(c.di("Disculpe, mi hija también necesita: Sara Prueba Mora TI 1100000092")).toBe(M.otroPaciente);
+    expect(c.di("Disculpe, mi hija también necesita: Sara Prueba Mora TI 1100000092")).toBe(M.g.otroPaciente("para *Pedro Prueba Mora*"));
     expect(c.sol.documento).toBe("1000000091");
-    expect(c.di("NUEVA")).toBe(M.nuevaEnCurso);
+    // SEGUIR: sigue con la actual.
+    expect(c.di("seguir")).not.toContain("NUEVA");
     expect(c.di("ya no quiero la cita")).toBe(M.cancelada);
     expect(c.alertas()).toEqual(["PACIENTE_DESISTE"]);
     expect(c.di("hola")).toContain(M.saludo);
+  });
+  it("NUEVA a mitad de una solicitud: la actual queda guardada y se empieza otra", () => {
+    const c = chat();
+    c.di("fisioterapia primera vez, salud total, Pedro Prueba Mora 1000000091");
+    c.foto();
+    expect(c.di("la cita es para otro paciente")).toContain("*NUEVA*");
+    const r = c.di("Nueva");
+    expect(r).toContain(M.saludo);
+    expect(c.alertas()).toContain("SOLICITUD_SIN_TERMINAR");
+    expect(c.acciones.some((x) => x.tipo === "nuevaSolicitud")).toBe(true);
+    expect(c.sol).toBeNull();
+  });
+});
+
+describe("prueba real del 9 de diciembre", () => {
+  const SERVICIO_OCR = "Consulta de primera vez por especialista en medicina fisica y rehabilitacion (bloqueo)";
+  const leida = () => {
+    const c = chat();
+    c.di("Quiero una cita");
+    c.foto();
+    c.docs(["ORDEN", "HISTORIA"], { documento: "1000000093", eps: "SOS", servicio_texto: SERVICIO_OCR });
+    return c;
+  };
+  it("después de un día sin escribir pregunta si sigue con la misma solicitud o es otro paciente", () => {
+    const c = leida();
+    c.pasan(5 * 24 * 60);
+    expect(c.di("Hola, tienen agenda para fisiatria?")).toBe(M.g.retomar("del documento *1000000093*"));
+    expect(c.di("seguir")).toContain("1000000093");
+    c.pasan(5 * 24 * 60);
+    c.di("hola");
+    expect(c.di("nueva")).toContain(M.saludo);
+    expect(c.alertas()).toContain("SOLICITUD_SIN_TERMINAR");
+  });
+  it("corrige el servicio escribiéndolo, aunque no esté en la lista", () => {
+    const c = leida();
+    const r = c.di("El servicio es Consulta de primera vez por especialista en medicina fisica y rehabilitacion (bloqueo - neurolisis)");
+    expect(r).not.toContain("¿Cuál es el servicio correcto?");
+    expect(c.sol.servicio_texto).toContain("neurolisis");
+    expect(r).toContain("neurolisis"); // se vuelve a mostrar para confirmar
+    // Diciendo solo qué está mal y luego el valor.
+    const d = leida();
+    expect(d.di("El servicio está mal")).toBe(M.g.corregirCampo.servicio);
+    d.di("Bloqueo con neurolisis por fisiatra");
+    expect(d.sol.servicio_texto).toBe("Bloqueo con neurolisis por fisiatra");
+  });
+  it("«horarios para esa cita» usa el servicio de la orden; no repite la lista de servicios", () => {
+    const c = leida();
+    expect(c.di("Cuales son los horarios para esa cita?")).toContain("*Fisiatr");
+    const d = chat();
+    d.di("horarios");
+    expect(d.di("bloqueo neurolitico")).toBe(`${M.g.servicioNoEnLista}\n\n${M.g.menu}`);
   });
 });
 

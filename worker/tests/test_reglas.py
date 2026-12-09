@@ -323,6 +323,9 @@ def test_calibracion_2026_12_servicio_eps_documento_y_nombre():
     # Lo que sigue a la cantidad no es el servicio; basura del OCR no se toma como servicio.
     o = extraer("SOLICITUDES EXTERNAS\nSOS PGP\n931001 TERAPIA FISICA INTEGRAL 10 SE ENVIA NUEVAMENTE ORDEN DE TERAPIAS\n")
     assert o.valor("SERVICIO") == "TERAPIA FISICA INTEGRAL"
+    # Una fecha de otra columna al final no es parte del servicio; el paréntesis abierto se cierra.
+    b = extraer("ORDEN MEDICA\nSOS PGP\n890264 CONSULTA DE PRIMERA VEZ POR ESPECIALISTA EN MEDICINA FISICA Y REHABILITACION (BLOQUEO - 01/09/2026\n")
+    assert b.valor("SERVICIO") == "CONSULTA DE PRIMERA VEZ POR ESPECIALISTA EN MEDICINA FISICA Y REHABILITACION (BLOQUEO)"
     assert extraer("ORDEN MEDICA\n... FISIOTERAPIA .. _ 17 - CE E\n").valor("SERVICIO") is None
     assert extraer("ORDEN MEDICA\nIPS COMFANDI TORRES\n").valor("EPS") == "SOS"
 

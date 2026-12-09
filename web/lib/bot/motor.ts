@@ -48,7 +48,7 @@ export type Paso =
 /** Lo que el bot acaba de preguntar (conversación guiada). */
 export type Espera =
   | "INTENCION" | "SERVICIO" | "MODO" | "EPS" | "EDAD" | "ULTIMA" | "PREFERENCIA" | "DATOS" | "DOCS" | "CONFIRMAR" | "CORREGIR"
-  | "OFERTA" | "MENOR" | "SIN_ESPECIALISTA" | "CIERRE" | "NADA" | "VERIFICAR" | "SIN_LECTURA";
+  | "OFERTA" | "MENOR" | "SIN_ESPECIALISTA" | "CIERRE" | "NADA" | "VERIFICAR" | "SIN_LECTURA" | "RETOMAR";
 
 export type Datos = {
   // --- Conversación guiada ---
@@ -65,6 +65,7 @@ export type Datos = {
   dijoListo?: boolean; // escribió «listo» o «ya envié todo» (quizá mientras se leía la última foto)
   verificado?: boolean; // true: confirmó los datos leídos de los documentos; false: no se leyó nada que confirmar
   fallos?: number; // mensajes seguidos sin entender
+  corrigiendo?: "nacimiento" | "nombre" | "documento" | "eps" | "servicio"; // dato que se pidió corregir
   ultimoAvisoDocs?: string;
   ultimaRespuesta?: string; // huella (no el texto) de la última respuesta del bot, para no repetirla
 

@@ -261,6 +261,11 @@ def extraer(texto: str) -> Extraccion:
         # Las columnas de la tabla que siguen a la descripción tampoco («… FRECUENCIA: CADA 24 HORAS 20»).
         servicio = re.sub(r"\s+(?:FRECUENCIA|CANTIDAD|ESPECIFICACION\w*|CADA \d)\b.*$", "", servicio)
         servicio = re.sub(r"\s+\d{1,3}\s+(?!SESION).*$", "", servicio).strip(" .-")
+        # Una fecha pegada al final es de otra columna («… (BLOQUEO - 01/09/2026»); el paréntesis
+        # que quedó abierto se cierra.
+        servicio = re.sub(r"[\s\-–]*\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}.*$", "", servicio).strip(" .-–")
+        if servicio.count("(") > servicio.count(")"):
+            servicio += ")"
         # Basura del OCR («TERAPIA .. _ 17 - CE E»): se exigen al menos dos palabras reales.
         if len(re.findall(r"[A-Z]{4,}", servicio)) < 2 or servicio == "CONSULTAS PARAMEDICAS":
             continue  # el título del formato tampoco es el servicio

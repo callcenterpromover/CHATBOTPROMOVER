@@ -36,7 +36,7 @@ export const FAMILIAS: { id: Familia; nombre: string; patron: RegExp; primera: R
   { id: "OCUPACIONAL", nombre: "Terapia ocupacional", patron: /ocupacional/, primera: /^VAL_OCUPACIONAL/, continuidad: /^T_OCUPACIONAL/ },
   { id: "RESPIRATORIA", nombre: "Terapia respiratoria", patron: /respiratori/, primera: /^VAL_RESPIRATORIA/, continuidad: /^T_RESPIRATORIA/ },
   { id: "ORTOPEDIA", nombre: "Ortopedia", patron: /ortoped|\bupi\b/, primera: /^ORTOPEDIA/, continuidad: null },
-  { id: "FISIATRIA", nombre: "Fisiatría", patron: /fisiatr/, primera: /^FISIATRIA/, continuidad: null },
+  { id: "FISIATRIA", nombre: "Fisiatría", patron: /fisiatr|medicina fisica/, primera: /^FISIATRIA/, continuidad: null },
   { id: "INTERDISCIPLINARIO", nombre: "Equipo interdisciplinario", patron: /interdiscip/, primera: /^INTERDISCIPLINARIO/, continuidad: null },
   { id: "INFILTRACIONES", nombre: "Infiltraciones", patron: /infiltra/, primera: /^INFILTRACIONES/, continuidad: null },
 ];

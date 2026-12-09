@@ -204,6 +204,17 @@ export const M = {
     preferenciaAnotada: (p: string) => `Anotado: ${p.charAt(0).toLowerCase() + p.slice(1)}.`,
     horarioNoDisponible: (servicio: string) => `En ese horario no se atiende ${servicio}.`,
     horariosDeQue: "Con gusto te digo los horarios.",
+    servicioNoEnLista:
+      "Ese servicio no está en la lista de horarios. No te preocupes: el equipo revisa tu orden y te dice el horario cuando te contacte.",
+    retomar: (quien: string) =>
+      `Hola de nuevo. Tienes una solicitud sin terminar${quien ? ` ${quien}` : ""}.\n\n` +
+      "Escribe *SEGUIR* para terminarla o *NUEVA* si la cita es para otro paciente.",
+    otroPaciente: (quien: string) =>
+      `¿Empezamos una solicitud para el otro paciente? La solicitud ${quien || "actual"} queda guardada y el equipo la revisa.\n\n` +
+      "Escribe *NUEVA* para empezar la del otro paciente o *SEGUIR* para terminar la actual.",
+    recibiendo: "Recibí tus documentos. Los estoy leyendo; en un momento te confirmo los datos.",
+    recibiendoSinLector:
+      "Recibí tus documentos. En este momento no puedo leerlos automáticamente: el equipo los revisa y te contacta.",
     horarios: (lista: { nombre: string; horarios: string[] }[]) =>
       lista.map((x) => `*${x.nombre}* se atiende así:\n${x.horarios.map((h) => `• ${h}`).join("\n")}`).join("\n\n") +
       "\nSon los horarios de atención; el equipo revisa la disponibilidad y asigna la cita.",
