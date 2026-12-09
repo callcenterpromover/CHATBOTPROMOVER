@@ -14,10 +14,11 @@ export function normalizar(texto: string): string {
 export const SI = /^(si|s|claro|acepto|autorizo|de acuerdo|ok|okay|dale|listo si|si acepto|si autorizo|si senor|si senora)$/;
 export const NO = /^(no|n|no acepto|no autorizo|no gracias)$/;
 export const NO_SE = /^(no se|no sabe|no recuerdo|no me acuerdo|no estoy segur[oa]|ns)$/;
-export const NO_TENGO = /\bno (la |lo |las |los )?tengo\b|\bno tengo (orden|ops|plan|historia)\b/;
+export const NO_TENGO = /\bno (la |lo |las |los )?tengo\b|\bno tengo (la |el )?(orden|ops|plan|historia)\b|\bpero no (la |el )?(orden|historia|plan)\b/;
 
 // Pedir una persona (flujo corto). Más estricto que la regla del flujo por pasos: «para otra persona» no cuenta.
-export const PIDE_PERSONA = /\b(asesor|asesora|humano|agente|operador|operadora|hablar con (alguien|una persona))\b/;
+export const PIDE_PERSONA =
+  /\b(asesor|asesora|humano|agente|operador|operadora|secretari[ao]|recepcionista|hablar con (alguien|una persona)|(con )?una persona (por favor|real)|me (pueden|puede|podrian|podria) (llamar|marcar|contactar)|que me (llamen|marquen|contacten)|llamenme|me llaman al)\b|^una persona$/;
 // El paciente corrige un dato que ya dio.
 /** Primera palabra sin tildes ni mayúsculas, para comparar nombres. */
 export const clave1 = (nombre: string) => normalizar(nombre).split(" ")[0];
@@ -40,10 +41,10 @@ export const ES_NUEVA =
   /^n(?:ue|eu)va\b(?! eps)|\bnueva solicitud\b|\botra solicitud\b|\b(?:sacar|pedir|solicitar|registrar|hacer|agendar) otra\b|\botra (?:cita|orden)\b(?! para)/;
 // Dice que el dato está en la foto («se ve en la foto», «ahí dice»): no se pudo leer, se pide escrito.
 export const REFIERE_FOTO =
-  /\b(?:se ve|esta|estan|aparece|aparecen|sale|salen|viene|vienen|dice|lo dice)\b.*\ben (?:la|el|las|los) (?:foto|fotos|imagen|imagenes|orden|documento|documentos|plan|historia|papel|tarjeta)\b|\ben (?:la|el|las|los) (?:foto|fotos|imagen|imagenes|orden|documento|documentos|plan|historia|papel|tarjeta)\b.*\b(?:dice|sale|esta|estan|aparece|aparecen)\b|^(?:ahi|alli) (?:esta|estan|sale|dice|aparece)\b|\b(?:mira|revisa|lee) (?:la|las) fotos?\b|\blee ?l[oa]s?\b|\bleel[oa]s?\b/;
+  /\b(?:se ve|esta|estan|aparece|aparecen|sale|salen|viene|vienen|dice|lo dice)\b.*\ben (?:la|el|las|los) (?:foto|fotos|imagen|imagenes|orden|documento|documentos|plan|historia|papel|tarjeta)\b|\ben (?:la|el|las|los) (?:foto|fotos|imagen|imagenes|orden|documento|documentos|plan|historia|papel|tarjeta)\b.*\b(?:dice|sale|esta|estan|aparece|aparecen)\b|^(?:ahi|alli) (?:esta|estan|sale|dice|aparece)\b|\b(?:mira|revisa|lee) (?:la|las) fotos?\b|\blee ?l[oa]s?\b|\bleel[oa]s?\b|^(?:la|lo|el|los|las) (?:de|que (?:esta|sale|dice) en) (?:la|las) fotos?$/;
 // Anuncia que va a enviar algo («aquí va la orden»): no se le recuerda lo que falta en ese momento.
 export const ANUNCIA_ENVIO =
-  /\b(aqui va|ahi va|aqui van|ahi van|te envio|les envio|le envio|te mando|les mando|le mando|adjunto|ya (la|lo|las|los) (mando|envio)|enseguida (la|lo|las|los) (mando|envio))\b/;
+  /\b(aqui va|ahi va|aqui van|ahi van|te envio|les envio|le envio|te mando|les mando|le mando|adjunto|ya (la|lo|las|los) (mando|envio)|enseguida (la|lo|las|los) (mando|envio)|(se|te|les|le) (la|lo|las|los) (mando|envio|paso)|(ahorita|ahora|mas tarde|luego|despues|manana|en un momento|en un rato) (la |lo |las |los |se las |se los |te las |les )?(mando|envio|paso))\b/;
 // Cancelar o cambiar una cita ya asignada: no es desistir de esta solicitud; lo atiende el equipo.
 export const CAMBIO_CITA =
   /\b(cancelar|cancelo|cambiar|mover|reprogramar|aplazar)( la| mi)? cita (del|de el|para el|que tengo|asignada|programada)\b|\breprogram\w*\b/;
@@ -69,7 +70,10 @@ export const ALERTA_DESISTE: Accion = { tipo: "alerta", codigo: "PACIENTE_DESIST
 export const ALERTA_EPS: Accion = { tipo: "alerta", codigo: "EPS_FUERA_DE_ALCANCE", detalle: "El paciente dice que su EPS no es Salud Total ni SOS. El bot le indicó que el equipo revisará si se puede atender." };
 // EPS que este canal no atiende (solo Salud Total y SOS). Devuelve el nombre como lo escribió el paciente.
 export const EPS_OTRAS: [RegExp, string][] = [
-  [/\b(col)?sanitas\b/, "Sanitas"], [/\b(poliza|medicina prepagada|prepagada)\b/, "Póliza o medicina prepagada"], [/\bsura\b/, "Sura"], [/\bnueva eps\b/, "Nueva EPS"], [/\bcoomeva\b/, "Coomeva"],
+  [/\b(col)?sanitas\b/, "Sanitas"], [/\bcolmedica\b/, "Colmédica"], [/\ballianz\b/, "Allianz"],
+  [/\b(poliza|medicina prepagada|prepagada)\b/, "Póliza o medicina prepagada"],
+  [/\b(es|sera|seria|soy|como|por) particular\b|^particular$|\b(consulta|cita|pago) particular\b/, "Particular"],
+  [/\barl\b|\bpositiva\b|\bcolmena\b|accidente (de|del) trabajo|accidente laboral/, "ARL"], [/\bsoat\b|accidente de transito/, "SOAT"], [/\bsura\b/, "Sura"], [/\bnueva eps\b/, "Nueva EPS"], [/\bcoomeva\b/, "Coomeva"],
   [/\bcompensar\b/, "Compensar"], [/\bfamisanar\b/, "Famisanar"], [/\bemssanar\b/, "Emssanar"], [/\basmet\b/, "Asmet Salud"],
   [/\bcomfenalco\b/, "Comfenalco"], [/\bcoosalud\b/, "Coosalud"], [/\bmutual ser\b/, "Mutual Ser"], [/\baliansalud\b/, "Aliansalud"],
   [/\bsavia salud\b/, "Savia Salud"], [/\bmedimas\b/, "Medimás"],
@@ -90,7 +94,8 @@ export function epsNoAtendida(t: string): string | null {
 // Mensaje que solo agradece o confirma («gracias», «ok», un emoji): no pide respuesta.
 export function esCortesia(t: string): boolean {
   const letras = t.replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
-  return !letras || /^(muchas |mil )?gracias( por (la|su) (atencion|ayuda|informacion))?( (doctor|doctora|senor|senora))?$|^(ok|okey|vale|listo|perfecto|bueno|dale|bendiciones|igualmente|de nada|amen|entendido|super)( gracias)?$/.test(letras);
+  return !letras || /^(muchas |mil )?gracias( por (la|su) (atencion|ayuda|informacion))?( (doctor|doctora|senor|senora))?$|^(ok|okey|vale|listo|perfecto|bueno|dale|bendiciones|igualmente|de nada|amen|entendido|super)( gracias)?$/.test(letras)
+    || /^((muy|tan|que|super) amable|dios (le|te|les) pague|dios (lo|la|te|los|las) bendiga|mil bendiciones|que dios (le|te|les) pague|gracias (muy|que) amable|feliz (dia|tarde|noche))( gracias)?$/.test(letras);
 }
 export const ALERTA_CAMBIO_CITA: Accion = { tipo: "alerta", codigo: "CAMBIO_CITA", detalle: "El paciente quiere cancelar o cambiar una cita ya asignada. Contactarlo por WhatsApp." };
 export const ALERTA_PERSONA: Accion = { tipo: "alerta", codigo: "SOLICITA_PERSONA", detalle: "El paciente pidió hablar con una persona. Contactarlo por WhatsApp." };

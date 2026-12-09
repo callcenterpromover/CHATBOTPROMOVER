@@ -6,7 +6,8 @@ import { claseServicio } from "./flujo";
 
 export type Intencion = "CAMBIO" | "HORARIOS" | "REQUISITOS" | "ESTADO" | "TERAPIA" | "CITA" | null;
 
-const HORARIOS = /\bhorarios?\b|\ba que horas?\b|\b(que|cuales) dias\b|\bcuando atienden\b|\bdias de atencion\b/;
+const HORARIOS =
+  /\bhorarios?\b|\ba que horas?\b|\b(que|cuales) dias\b|\bcuando atienden\b|\bdias de atencion\b|\b(atienden|abren|trabajan) (los |el |este |hoy|manana|en )?(sabados?|domingos?|festivos?|fines? de semana|hoy|manana|lunes|martes|miercoles|jueves|viernes)?\s*\??$/;
 const REQUISITOS = /\brequisitos?\b|\bque (documentos|papeles)\b|\bque (necesito|debo|tengo que|hay que|se necesita|toca)\b|\bque (envio|mando|llevo|les mando)\b/;
 const ESTADO =
   /\b(ya )?me (asignaron|llamaron|agendaron|van a llamar)\b|\bcuando me (llaman|contactan|asignan|responden|avisan)\b|\b(como|en que) va\b|\bque (falta|me falta|sigue|paso)\b|\by entonces\b|\bnunca responden\b|\bno (me )?responden\b|\bya (quedo|les llego|llego)\b|\b(estado|novedad|novedades)\b|\bfalta algo\b|\b(leiste|leyo|leyeron|recibiste|recibio|recibieron|ves|viste|vieron|llegaron)\b/;

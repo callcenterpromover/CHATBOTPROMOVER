@@ -576,3 +576,70 @@ describe("intenciones", () => {
     expect(detectarPreferencia(t("martes en la tarde"), CATALOGO_PRUEBA, orto, 40)?.disponible).toBe(false);
   });
 });
+
+describe("mensajes parecidos a las pruebas reales", () => {
+  const esperandoDocs = () => { const c = chat(); c.di("quiero una cita"); c.foto(); return c; };
+  const verificando = () => {
+    const c = chat();
+    c.di("quiero una cita");
+    c.foto();
+    c.docs(["ORDEN", "HISTORIA"], { documento: "1000000093", nombre: "Ana Prueba Uno", eps: "SOS", servicio_texto: "Terapia fisica integral" });
+    return c;
+  };
+  it("saludos y cortesías nunca reciben «no te entendí»", () => {
+    for (const m of ["buenas tardes señorita", "hola, cómo está?", "Dios le pague", "muy amable", "perdón", "disculpe"]) {
+      expect(esperandoDocs().di(m)).not.toContain(M.g.noEntiendo);
+      expect(verificando().di(m)).not.toContain(M.g.noEntiendo);
+    }
+  });
+  it("pedidos de una persona o de una llamada avisan al equipo, sin tomar el teléfono como cédula", () => {
+    for (const m of ["una persona por favor", "quiero hablar con la secretaria", "me pueden llamar?", "quiero que me llamen al 3001234567"]) {
+      const c = verificando();
+      expect(c.di(m)).toContain(M.persona);
+      expect(c.alertas()).toContain("SOLICITA_PERSONA");
+      expect(c.sol.documento).toBe("1000000093");
+    }
+  });
+  it("quejas: se disculpa, avisa al equipo y no lo toma como corrección del servicio", () => {
+    for (const m of ["nadie me responde", "llevo días esperando y nada", "pésimo servicio"]) {
+      const c = verificando();
+      const r = c.di(m);
+      expect(r).toContain(M.g.queja);
+      expect(r).not.toContain(M.g.corregirCampo.servicio);
+      expect(c.alertas()).toContain("QUEJA_PACIENTE");
+    }
+  });
+  it("preguntas de trámite, ubicación y costo se responden y se sigue con el paso pendiente", () => {
+    expect(esperandoDocs().di("primero hay que pedir cita general?")).toContain(M.g.proceso);
+    expect(esperandoDocs().di("cómo es el proceso?")).toContain(M.g.proceso);
+    expect(esperandoDocs().di("dónde quedan?")).toContain(M.g.ubicacion);
+    const r = verificando().di("cuánto cuesta la consulta particular?");
+    expect(r).toContain(M.g.costo);
+    expect(r).toContain("1000000093"); // y vuelve a mostrar los datos para confirmar
+  });
+  it("no entiende: explica el paso en lugar de «no te entendí»; «no entiendo» no es un «no»", () => {
+    for (const m of ["no entiendo", "qué?", "ayuda"]) {
+      const r = verificando().di(m);
+      expect(r).toContain(M.g.ayuda);
+      expect(r).not.toContain(M.g.queCorrijo);
+    }
+  });
+  it("otras entidades: particular, ARL y SOAT quedan fuera de alcance", () => {
+    for (const m of ["es particular", "es por ARL positiva", "es por SOAT", "tengo medicina prepagada colmedica"]) {
+      expect(esperandoDocs().di(m)).toContain(M.epsFueraDeAlcance);
+    }
+  });
+  it("documentos: entiende cuál falta y «ahorita se las envío» en cualquier paso", () => {
+    expect(esperandoDocs().di("tengo la orden pero no la historia")).toBe(M.faltaHistoria);
+    expect(verificando().di("no tengo orden")).not.toContain(M.g.queCorrijo);
+    expect(verificando().di("ahorita se las envío")).toBe(M.g.espero);
+    expect(verificando().di("les mando mañana")).not.toContain("Anotado: cualquier día");
+  });
+  it("«ya tengo la cita», «atienden sábados?» y «para mañana»", () => {
+    const c = verificando();
+    expect(c.di("ya tengo la cita")).toBe(M.g.yaTieneCita);
+    expect(c.alertas()).toContain("PACIENTE_YA_TIENE_CITA");
+    expect(verificando().di("atienden sábados?")).toContain("se atiende así");
+    expect(esperandoDocs().di("quiero cita para mañana")).toContain(M.g.sinInmediata);
+  });
+});

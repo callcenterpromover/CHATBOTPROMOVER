@@ -204,6 +204,21 @@ export const M = {
     preferenciaAnotada: (p: string) => `Anotado: ${p.charAt(0).toLowerCase() + p.slice(1)}.`,
     horarioNoDisponible: (servicio: string) => `En ese horario no se atiende ${servicio}.`,
     horariosDeQue: "Con gusto te digo los horarios.",
+    queja: "Lamento la demora y la molestia. Le avisé al equipo para que revise tu caso lo antes posible.",
+    ayuda:
+      "Te explico: recojo los datos y documentos para que el equipo te asigne la cita. Responde a lo que te pregunto abajo; si prefieres hablar con una persona, escribe *ASESOR*.",
+    proceso:
+      "Así funciona:\n1. Me envías la foto o PDF de la *orden médica* y la *historia clínica* (o el *plan de tratamiento* si ya estás en terapias).\n" +
+      "2. Te confirmo los datos que leo.\n3. El equipo revisa tu solicitud y te contacta por aquí para asignar la cita.\n" +
+      "Si todavía no tienes la orden médica, pídela primero en tu EPS.",
+    yaTieneCita:
+      "¡Qué bien! Si ya tienes la cita asignada, no necesitas hacer nada más por aquí. Si necesitas cambiarla o cancelarla, escríbelo y le aviso al equipo.",
+    ubicacion: "Estamos en Cali. La dirección y las indicaciones te las confirma el equipo cuando te asigne la cita.",
+    costo:
+      "Por este chat no damos valores. Atendemos pacientes de Salud Total y SOS con orden médica; si es particular o por otra entidad, escribe *ASESOR* y una persona te informa.",
+    sinInmediata: "Por este chat no se reservan citas para un día exacto: el equipo revisa la disponibilidad y te contacta lo antes posible.",
+    sinDocumentos:
+      "Sin la orden médica no puedo registrar la solicitud. Si no la tienes, pídela en tu EPS y envíala por aquí cuando la tengas.",
     soyBot:
       "Soy el asistente virtual de PROMOVER Cali: respondo de forma automática y paso tu solicitud al equipo. Si prefieres hablar con una persona, escribe *ASESOR*.",
     personaYaAvisada: "Ya le avisamos al equipo y una persona te contactará pronto.",

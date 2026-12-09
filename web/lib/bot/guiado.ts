@@ -28,9 +28,26 @@ export const ALERTA_SIN_RESPUESTA: Extract<Accion, { tipo: "alerta" }> = {
   detalle: "Pasó más de un día sin respuesta del paciente y la solicitud quedó sin terminar: el bot la canceló. Cerrarla.",
 };
 // «¿Con quién hablo?», «¿hablo con Diego?», «¿eres un robot?»
-const QUIEN_ES = /\b(con quien (tengo el gusto|hablo|estoy hablando)|hablo con \w+|quien (es|habla|me escribe|eres)|(eres|es) un (robot|bot|maquina|asistente)|es automatico)\b/;
-// Saludos, solos o combinados («hola buen día», «buenas tardes, cómo está»).
-const SALUDO = /^(?:(?:hola|holi|ola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|que tal|como esta|como estas|como estan|saludos)\s*)+$/;
+const QUIEN_ES = /\b(con quien (tengo el gusto|hablo|estoy hablando)|hablo con \w+|quien (es|habla|me escribe|eres)|(eres|es) un (robot|bot|maquina|asistente)|es automatico|hay alguien( ahi| alli)?)\b/;
+// Saludos, solos o combinados («hola buen día», «buenas tardes, cómo está», «buenas señorita»).
+const SALUDO =
+  /^(?:(?:hola|holi|ola|buenas|buen dia|buenos dias|buenas tardes|buenas noches|que tal|como esta|como estas|como estan|como le va|saludos|senorita|senor|senora|joven|doctora?|amig[oa])\s*)+$/;
+// Disculpas sueltas: no son un dato; se repite el paso pendiente.
+const DISCULPA = /^(perdon|perdone|disculpa|disculpe|disculpas|que pena|lo siento|pena con usted)( (senorita|senor|senora|joven))?$/;
+const ME_EQUIVOQUE = /\bme (equivoque|confundi)\b/;
+// Quejas por la demora o el servicio: se pide perdón y se avisa al equipo.
+const QUEJA =
+  /\b(pesimo|pesima|malisimo|terrible|horrible|mal servicio|nadie (me )?(responde|contesta|atiende|llama)|no (me )?contestan|llevo (\w+ )?(dias|semanas|meses|horas)( \w+)? esperando|desde hace (\w+ )?(dias|semanas|meses)|ya van (\w+ )?(dias|semanas)|que falta de respeto|no me (han|ha) (llamado|respondido|contestado|definido))\b/;
+// No entiende qué se le pide.
+const AYUDA = /^(no entiendo|no entendi|no le entiendo|no te entiendo|que|que es eso|como asi|ayuda|ayudame|ayudeme|explicame|expliqueme|no se que hacer|que hago|que debo hacer)$/;
+// Cómo es el trámite («¿primero hay que pedir cita general?», «¿puedo ir directamente?»).
+const PROCESO =
+  /\bcomo es el (proceso|procedimiento|tramite|proceder)\b|\bcomo (funciona|se hace|es la cosa)\b|\b(cual|que) es el (proceso|procedimiento|tramite)\b|\bprimero (hay|tengo|debo|toca|se debe)\b|\bcita general\b|\b(puedo|podemos) (ir|llegar) directamente\b|\bcomo (hago|hacemos) para (pedir|sacar|solicitar)\b/;
+// Ya tiene la cita (afirmación, no pregunta).
+const YA_TIENE_CITA = /\bya (tengo|me (dieron|asignaron|agendaron|programaron)) (la |mi |una )?cita\b|\bya me (agendaron|programaron)\b/;
+const UBICACION = /\b(donde (quedan|estan|queda|es|atienden|se encuentran)|direccion|ubicacion|como llego|en que (parte|barrio|sitio))\b/;
+const COSTO = /\b(cuanto (cuesta|vale|cobran|es el valor)|precio|tarifa|copago|cuota moderadora|valor de la (consulta|cita|terapia))\b/;
+const INMEDIATA = /\bpara (hoy|manana|ya)\b|\bhoy mismo\b|\bya mismo\b|\blo (mas|antes) pronto posible\b/;
 const SEGUIR = /^(seguir|sigamos|seguimos|continuar|continuemos|continua|terminar|terminarla|la misma|esa|la actual)\b/;
 const ALERTA_INCOMPLETA: Accion = {
   tipo: "alerta",
@@ -353,7 +370,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     }
     return { estado: { paso, datos: g.datos }, respuestas: unir(partes), acciones };
   };
-  const avisar = (clave: "avisoFormato" | "avisoPersona" | "avisoDocumentoExtra", texto: string): boolean => {
+  const avisar = (clave: "avisoFormato" | "avisoPersona" | "avisoDocumentoExtra" | "avisoInmediata", texto: string): boolean => {
     if (minutosDesde(datos[clave], ctx.ahora) < MINUTOS_ESPERA) return false;
     datos[clave] = ctx.ahora;
     partes.push(texto);
@@ -427,12 +444,34 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     delete datos.espera;
     if (SEGUIR.test(t) || CONFIRMA.test(t)) { seguir(); return fin(); }
   }
-  // «¿Con quién hablo?»: se presenta y repite el paso pendiente.
-  if (!inicio && QUIEN_ES.test(t)) {
-    partes.push(M.g.soyBot);
+  // --- Preguntas y comentarios que no son un dato: se responden y se repite el paso pendiente ---
+  const letras = t.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  const responderYSeguir = (texto: string) => {
+    partes.push(texto);
     if (paso !== "FINAL") { delete datos.espera; seguir(); }
     return fin();
+  };
+  if (!inicio && QUIEN_ES.test(t)) return responderYSeguir(M.g.soyBot);
+  if (QUEJA.test(t)) {
+    if (!inicio) g.aceptar();
+    g.alertar({ tipo: "alerta", codigo: "QUEJA_PACIENTE", detalle: "El paciente se quejó de la demora o del servicio. Revisar su caso y contactarlo." });
+    return responderYSeguir(M.g.queja);
   }
+  if (!inicio && AYUDA.test(letras)) return responderYSeguir(M.g.ayuda);
+  if (!inicio && DISCULPA.test(letras)) { if (paso === "FINAL") return fin(); delete datos.espera; seguir(); return fin(); }
+  if (!inicio && ME_EQUIVOQUE.test(t) && letras.split(" ").length <= 5) {
+    if (["VERIFICAR", "CONFIRMAR"].includes(esperaba ?? "")) partes.push(g.preguntar("CORREGIR"));
+    else if (paso !== "FINAL") { delete datos.espera; seguir(); }
+    return fin();
+  }
+  if (YA_TIENE_CITA.test(t) && !texto.includes("?")) {
+    if (eraCreada && paso !== "FINAL") acciones.push({ tipo: "alerta", codigo: "PACIENTE_YA_TIENE_CITA", detalle: "El paciente dice que ya tiene la cita asignada. Verificar y cerrar la solicitud si corresponde." });
+    partes.push(M.g.yaTieneCita);
+    return fin();
+  }
+  if (PROCESO.test(t)) return responderYSeguir(M.g.proceso);
+  if (UBICACION.test(t)) return responderYSeguir(M.g.ubicacion);
+  if (COSTO.test(t)) return responderYSeguir(M.g.costo);
   if (cortesia && !inicio && !(["CONFIRMAR", "VERIFICAR", "OFERTA"].includes(esperaba ?? "") && CONFIRMA.test(t)) &&!(esperaba === "DOCS" && /^listo/.test(t))) return fin();
 
   // Un saludo a mitad de la conversación: se repite el paso pendiente, sin «no te entendí».
@@ -450,13 +489,13 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
   let entendido = false;
   let eligioServicio = false;
 
-  if (PIDE_PERSONA.test(t) || (esperaba === "INTENCION" && numero === 5)) {
+  if ((PIDE_PERSONA.test(t) && !/\b(la|mi|el|su) asesora? (de|del)\b/.test(t)) || (esperaba === "INTENCION" && numero === 5)) {
     entendido = true;
     if (!inicio) g.aceptar();
     g.alertar(ALERTA_PERSONA);
     const avisado = avisar("avisoPersona", M.persona);
     // Solo pidió la persona («5», «asesor»): no se le insiste con el resto de la solicitud.
-    if (numero === 5 || t.split(" ").length <= 4) {
+    if (numero === 5 || t.split(" ").length <= 4 || /\bllam|\bmarqu|\bcontact/.test(t)) {
       if (!avisado) partes.push(M.g.personaYaAvisada);
       if (!inicio) return fin();
     }
@@ -488,6 +527,10 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     entendido = true;
   }
   if (eligioServicio) entendido = true;
+  // «Es para mi mamá»: se entiende; sus datos llegan con los documentos o se preguntan después.
+  if (PARA_PACIENTE.test(t)) entendido = true;
+  // «Para hoy» / «para mañana»: se aclara una vez que el equipo asigna según disponibilidad.
+  if (INMEDIATA.test(t) && !/\b(en la|por la) manana\b/.test(t)) avisar("avisoInmediata", M.g.sinInmediata);
   if (paso !== "FINAL") {
     // Primera vez o continuidad
     if (esperaba === "MODO" && (numero === 1 || /primera|nueva|nunca|valoracion|no\b/.test(t))) { datos.modo = "CITA"; entendido = true; }
@@ -545,7 +588,7 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
       datos.preferenciaDe = s0.id;
       entendido = true;
     }
-  } else if (s0 && g.cat && (esperaba === "PREFERENCIA" || corrige) && !intencion) {
+  } else if (s0 && g.cat && (esperaba === "PREFERENCIA" || esperaba === "CORREGIR" || esCorreccion(t) || /\b(horario|prefiero|me (sirve|queda|conviene))\b/.test(t)) && !intencion) {
     const p = detectarPreferencia(t, g.cat, s0, sol.edad) ?? (esperaba === "PREFERENCIA" && NIEGA.test(t) ? { texto: "Cualquier horario", disponible: true } : null);
     if (p?.disponible) {
       g.guardar({ preferencia_horario: p.texto });
@@ -681,13 +724,16 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     datos.verificado = true;
     entendido = true;
   }
-  if ((esperaba === "CONFIRMAR" || esperaba === "VERIFICAR") && NIEGA.test(t) && !entendido) {
+  if ((esperaba === "CONFIRMAR" || esperaba === "VERIFICAR") && NIEGA.test(t) && !entendido && !NO_TENGO.test(t)) {
     partes.push(g.preguntar("CORREGIR"));
     return fin();
   }
   // --- Documentos que no tiene o que el equipo revisa ------------------------------------------
   if (NO_TENGO.test(t)) {
-    const guia = /\borden\b/.test(t) ? M.faltaOrden : /\bhistoria\b/.test(t) ? M.faltaHistoria : /\bplan\b/.test(t) ? (datos.modo === "TERAPIA" ? M.faltaPlan : M.sinPlan) : null;
+    // «Tengo la orden pero no la historia»: falta el documento que va después del «no».
+    const falta = /\bno (?:tengo |la tengo |lo tengo )?(?:la |el )?(orden|historia|plan)\b/.exec(t)?.[1]
+      ?? /\b(orden|historia|plan)\b/.exec(t)?.[1];
+    const guia = falta === "orden" ? M.faltaOrden : falta === "historia" ? M.faltaHistoria : falta === "plan" ? (datos.modo === "TERAPIA" ? M.faltaPlan : M.sinPlan) : null;
     if (guia) {
       partes.push(guia);
       if (esperaba === "DOCS") return fin();
@@ -702,6 +748,8 @@ export function procesarGuiado(estado: Estado, entrada: Entrada, ctx: Contexto):
     }
     if (ANUNCIA_ENVIO.test(t)) { partes.push(M.g.espero); return fin(); }
   }
+  // «Ahorita se las envío» en otro paso: se le espera, sin «no te entendí».
+  if (!entendido && !inicio && ANUNCIA_ENVIO.test(t)) { partes.push(M.g.espero); return fin(); }
 
   // --- Aceptación: siguió después del aviso con algo concreto -----------------------------------
   if (!inicio && entendido) g.aceptar();

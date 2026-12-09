@@ -84,6 +84,7 @@ export type Datos = {
   avisoReenvio?: string; // último pedido de reenviar un documento ilegible (lo escribe servicio.ts)
   nombreParcial?: string; // una sola palabra de nombre («Juan»): se une al apellido del mensaje siguiente
   avisoDocumentoExtra?: string; // último aviso por un documento enviado con la solicitud ya completa
+  avisoInmediata?: string; // último aviso de que no hay citas para el mismo día
   avisoPersona?: string; // última respuesta a «quiero hablar con un asesor» (no se repite en 30 min)
   // Lo que el paciente mandó en el primer mensaje, antes de leer el aviso de tratamiento de datos.
   // Se aplica a la solicitud solo si continúa la conversación (la aceptación); si no, no se usa.
