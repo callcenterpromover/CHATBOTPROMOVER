@@ -213,7 +213,8 @@ export const M = {
       "Si todavía no tienes la orden médica, pídela primero en tu EPS.",
     yaTieneCita:
       "¡Qué bien! Si ya tienes la cita asignada, no necesitas hacer nada más por aquí. Si necesitas cambiarla o cancelarla, escríbelo y le aviso al equipo.",
-    ubicacion: "Estamos en Cali. La dirección y las indicaciones te las confirma el equipo cuando te asigne la cita.",
+    ubicacion:
+      "Estamos en la *Calle 5A No. 40-60, barrio Tequendama*, en Cali. Cuando te asignemos la cita, llega 15 minutos antes.",
     costo:
       "Por este chat no damos valores. Atendemos pacientes de Salud Total y SOS con orden médica; si es particular o por otra entidad, escribe *ASESOR* y una persona te informa.",
     sinInmediata: "Por este chat no se reservan citas para un día exacto: el equipo revisa la disponibilidad y te contacta lo antes posible.",
